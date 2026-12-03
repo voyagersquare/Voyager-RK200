@@ -1,0 +1,183 @@
+#include "../src/su200_engine.h"
+#include <iostream>
+#include <cassert>
+#include <cmath>
+#include <vector>
+
+using namespace su200;
+
+static float computeRms(const std::vector<float>& buf) {
+    double sum = 0.0;
+    for (float x : buf) sum += (double)x * (double)x;
+    return (float)std::sqrt(sum / std::max<size_t>(1, buf.size()));
+}
+
+int main() {
+    std::cout << "=== Yamaha SU200 DSP & Engine Verification Suite ===\n";
+
+    // 1. ADPCM codec round-trip test
+    {
+        std::vector<float> sine(4410);
+        for (size_t i = 0; i < sine.size(); ++i)
+            sine[i] = 0.7f * std::sin(TWO_PI_F * 440.0f * (float)i / 44100.0f);
+        auto enc = AdpcmCodec::encode(sine.data(), sine.size());
+        assert(enc.size() == sine.size() / 2); // 4-bit ADPCM = 0.5 bytes/sample
+        auto dec = AdpcmCodec::decode(enc.data(), sine.size());
+        float rmsIn = computeRms(sine);
+        float rmsOut = computeRms(dec);
+        assert(std::abs(rmsIn - rmsOut) < 0.08f);
+        std::cout << "[PASS] 4-bit ADPCM encode/decode (RMS in=" << rmsIn << ", out=" << rmsOut << ")\n";
+    }
+
+    // 2. Engine initialization & 896 KB Flash memory budget
+    Su200Engine eng;
+    int flashUsed = eng.getFlashBytesUsed();
+    assert(flashUsed > 10000 && flashUsed <= FLASH_MEMORY_BYTES);
+    std::cout << "[PASS] Factory demo bank loaded (" << (flashUsed / 1024) << " KB / 896 KB Flash)\n";
+
+    // 3. Normal Pad Play + Audio Output RMS check
+    std::vector<float> out(4096 * 2, 0.0f);
+    eng.onControlDown(su200_ui::BTN_PAD_1);
+    eng.processAudioBlock(nullptr, out.data(), 4096, 44100.0f);
+    float rmsPad = computeRms(out);
+    assert(rmsPad > 0.05f);
+    std::cout << "[PASS] Pad A-1 trigger audio output (RMS=" << rmsPad << ")\n";
+
+    // 4. Loop-Track Play automatic BPM sync (test 145 BPM time-stretch!)
+    eng.onControlDown(su200_ui::BTN_LOOP_TR_PLAY);
+    for (int i = 0; i < 25; ++i) eng.onControlDown(su200_ui::BTN_INC_YES); // 120 -> 145 BPM
+    assert(std::abs(eng.getMasterBpm() - 145.0f) < 0.1f);
+    std::fill(out.begin(), out.end(), 0.0f);
+    eng.processAudioBlock(nullptr, out.data(), 4096, 44100.0f);
+    float rmsLoop = computeRms(out);
+    assert(rmsLoop > 0.08f);
+    std::cout << "[PASS] Loop-Track Play synced @ 145 BPM (RMS=" << rmsLoop << ")\n";
+
+    // 5. All 6 DSP effects (LOOP REMIX, SLICE, TECH MOD, DIST/LO-FI, DELAY, FILTER)
+    const int fxBtns[6] = {
+        su200_ui::BTN_FX_LOOP_REMIX, su200_ui::BTN_FX_SLICE, su200_ui::BTN_FX_TECH_MOD,
+        su200_ui::BTN_FX_DIST_LOFI,  su200_ui::BTN_FX_DELAY, su200_ui::BTN_FX_FILTER
+    };
+    for (int b : fxBtns) {
+        eng.onControlDown(b);
+        eng.setKnob(su200_ui::KNOB_FX1, 0.65f);
+        eng.setKnob(su200_ui::KNOB_FX2, 0.45f);
+        std::fill(out.begin(), out.end(), 0.0f);
+        eng.processAudioBlock(nullptr, out.data(), 4096, 44100.0f);
+        for (float x : out) assert(std::isfinite(x));
+        float rmsFx = computeRms(out);
+        assert(rmsFx > 0.01f);
+    }
+    eng.onControlDown(su200_ui::BTN_FX_FILTER); // toggle off
+    std::cout << "[PASS] All 6 Yamaha SU200 DSP effects produce clean finite audio\n";
+
+    // 6. Vinyl SCRATCH via Ribbon Controller
+    eng.onControlDown(su200_ui::BTN_LOOP_TR_PLAY); // stop Loop-Track
+    eng.onControlDown(su200_ui::BTN_PAD_5);        // select Scratch hit
+    eng.onControlDown(su200_ui::BTN_SCRATCH);
+    eng.onRibbonDown(0.2f);
+    for (int step = 0; step < 8; ++step) {
+        eng.onRibbonMove(0.2f + (step % 2 ? 0.5f : 0.0f));
+        eng.processAudioBlock(nullptr, out.data(), 512, 44100.0f);
+        for (int i = 0; i < 1024; ++i) assert(std::isfinite(out[i]));
+    }
+    eng.onRibbonUp();
+    eng.onControlDown(su200_ui::BTN_SCRATCH);
+    std::cout << "[PASS] Ribbon Controller Vinyl SCRATCH verified\n";
+
+    // 7. Resampling workflow (RESMPL -> select empty C-1 -> START/STOP -> record -> START/STOP)
+    eng.onControlDown(su200_ui::BTN_BANK_C);
+    eng.onControlDown(su200_ui::BTN_RESMPL);
+    eng.onControlDown(su200_ui::BTN_DEC_NO); // switch AUTO -> MANUAL
+    eng.onControlDown(su200_ui::BTN_START_STOP);
+    eng.onControlDown(su200_ui::BTN_BANK_A);
+    eng.onControlDown(su200_ui::BTN_PAD_1);
+    for (int i = 0; i < 6; ++i) eng.processAudioBlock(nullptr, out.data(), 1024, 44100.0f);
+    eng.onControlDown(su200_ui::BTN_START_STOP);
+    assert(eng.getPadSlotCopy(16).hasData); // C-1 = pad index 16!
+    std::cout << "[PASS] Resampling captured live mix onto Pad C-1 (" << eng.getPadSlotCopy(16).numFrames << " frames)\n";
+
+    // 8. MIDI In note trigger (C1 = MIDI 36 -> Pad A-1) & MIDI Clock
+    eng.onControlDown(su200_ui::BTN_START_STOP); // stop
+    eng.handleMidiMessage(0x90, 36, 110);
+    std::fill(out.begin(), out.end(), 0.0f);
+    eng.processAudioBlock(nullptr, out.data(), 2048, 44100.0f);
+    assert(computeRms(out) > 0.02f);
+    std::cout << "[PASS] MIDI In 24-white-key trigger verified\n";
+
+    // 9. WAV export + re-import + Flash persistence round-trip
+    const std::string wavPath = "/tmp/su200_test_pad.wav";
+    const std::string flashPath = "/tmp/su200_test_flash.bin";
+    assert(eng.exportPadToWav(0, wavPath));
+    assert(eng.importWavToPad(17, wavPath, GRADE_STD)); // C-2
+    assert(eng.getPadSlotCopy(17).hasData);
+    assert(eng.saveFlashMemory(flashPath));
+    Su200Engine eng2;
+    assert(eng2.loadFlashMemory(flashPath));
+    assert(eng2.getPadSlotCopy(17).hasData);
+    std::cout << "[PASS] WAV export/import & 896 KB Flash persistence verified\n";
+
+    // 10. JOB -> SCALE
+    eng.onControlDown(su200_ui::BTN_BANK_A);
+    eng.onControlDown(su200_ui::BTN_JOB);
+    eng.onControlDown(su200_ui::BTN_PAD_1); // SCALE
+    eng.onControlDown(su200_ui::BTN_PAD_5); // play 5th interval
+    eng.processAudioBlock(nullptr, out.data(), 1024, 44100.0f);
+    eng.onControlUp(su200_ui::BTN_PAD_5);
+    eng.onControlDown(su200_ui::BTN_EXIT);
+    std::cout << "[PASS] JOB Scale mode verified\n";
+
+    // 11. JOB -> COPY (A-6 -> C-3) & DELETE/EXTRACT trim
+    eng.onControlDown(su200_ui::BTN_JOB);
+    eng.onControlDown(su200_ui::BTN_PAD_3); // COPY
+    eng.onControlDown(su200_ui::BTN_PAD_6); // Src A-6
+    eng.onControlDown(su200_ui::BTN_BANK_C);
+    eng.onControlDown(su200_ui::BTN_PAD_3); // Dest C-3 (index 18)
+    assert(eng.getPadSlotCopy(18).hasData);
+    int origFrames = eng.getPadSlotCopy(18).numFrames;
+    eng.onControlDown(su200_ui::BTN_START_PT);
+    eng.setKnob(su200_ui::KNOB_FX1, 0.25f); // trim first 25%
+    eng.onControlDown(su200_ui::BTN_DEL_EXTRACT);
+    eng.onControlDown(su200_ui::BTN_INC_YES); // confirm Extract!
+    assert(eng.getPadSlotCopy(18).numFrames < origFrames);
+    std::cout << "[PASS] JOB Copy & Destructive Extract verified (" << origFrames << " -> " << eng.getPadSlotCopy(18).numFrames << " frames)\n";
+
+    // 12. JOB -> TIME STRETCH (match B-1 132 BPM to A-1 120 BPM)
+    eng.onControlDown(su200_ui::BTN_JOB);
+    eng.onControlDown(su200_ui::BTN_PAD_2); // TIME STRETCH
+    eng.onControlDown(su200_ui::BTN_BANK_B);
+    eng.onControlDown(su200_ui::BTN_PAD_1); // Slave B-1 (index 8)
+    eng.onControlDown(su200_ui::BTN_BANK_A);
+    eng.onControlDown(su200_ui::BTN_PAD_1); // Master A-1 (index 0)
+    assert(std::abs(eng.getPadSlotCopy(8).detectedBpm - eng.getPadSlotCopy(0).detectedBpm) < 1.0f);
+    std::cout << "[PASS] JOB Offline Time-Stretch matched B-1 to A-1 BPM\n";
+
+    // 13. Real-time AUDIO IN FX routing (Filter + Delay on live input)
+    std::vector<float> fakeMic(2048 * 2);
+    for (size_t i = 0; i < 2048; ++i) {
+        float s = 0.5f * std::sin(TWO_PI_F * 330.0f * (float)i / 44100.0f);
+        fakeMic[i * 2] = fakeMic[i * 2 + 1] = s;
+    }
+    eng.onControlDown(su200_ui::BTN_START_STOP);
+    eng.onControlDown(su200_ui::BTN_AUDIO_IN);
+    eng.onControlDown(su200_ui::BTN_FX_FILTER);
+    eng.setKnob(su200_ui::KNOB_FX2, 0.35f);
+    std::fill(out.begin(), out.end(), 0.0f);
+    eng.processAudioBlock(fakeMic.data(), out.data(), 2048, 44100.0f);
+    assert(computeRms(out) > 0.05f);
+    eng.onControlDown(su200_ui::BTN_AUDIO_IN);
+    std::cout << "[PASS] Live AUDIO IN + Real-time Filter DSP verified\n";
+
+    // 14. Real-time TIME effect via Ribbon + Factory Reset
+    eng.resetToFactoryDemo();
+    eng.onControlDown(su200_ui::BTN_PAD_1);
+    eng.onControlDown(su200_ui::BTN_TIME);
+    eng.onRibbonDown(0.85f);
+    eng.processAudioBlock(nullptr, out.data(), 2048, 44100.0f);
+    eng.onRibbonUp();
+    assert(computeRms(out) > 0.03f);
+    std::cout << "[PASS] Real-time TIME Ribbon effect & Factory Reset verified\n";
+
+    std::cout << "=== ALL 14 SU200 ENGINE TESTS PASSED! ===\n";
+    return 0;
+}

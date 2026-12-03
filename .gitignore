@@ -1,0 +1,8 @@
+build/*.o
+build/test_su200_dsp
+blender/textures/_*
+assets/_knob_frames/
+*.su2f
+su200_flash.bin
+__pycache__/
+*.pyc

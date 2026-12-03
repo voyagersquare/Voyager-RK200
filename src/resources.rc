@@ -1,0 +1,7 @@
+#include "resource_ids.h"
+
+IDI_APP_ICON        ICON   "../assets/su200.ico"
+IDR_PNG_UI_BASE     RCDATA "../assets/ui_base.png"
+IDR_PNG_UI_LIT      RCDATA "../assets/ui_lit.png"
+IDR_PNG_UI_PRESSED  RCDATA "../assets/ui_pressed.png"
+IDR_PNG_KNOB_STRIP  RCDATA "../assets/knob_strip.png"
