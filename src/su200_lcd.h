@@ -169,10 +169,17 @@ inline void drawSu200Lcd(Gdiplus::Graphics& g, const Gdiplus::RectF& r, const Lc
     drawSeg(lcd.loopMode ? L"LOOP" : L"1SHOT", 0.30f, y1, 0.28f, y2 - y1, true);
     drawSeg(lcd.reverseMode ? L"<- REV" : L"NORMAL ->", 0.60f, y1, 0.37f, y2 - y1, true);
 
-    // Row 3: REC/AUTO status + 12-segment Peak Level & Memory Bar
-    const wchar_t* r3Lbl = lcd.isResampling ? L"RESMPL" :
-                           (lcd.isRecording ? L"REC" : (lcd.midiPulse ? L"MIDI" : (lcd.recAuto ? L"AUTO" : L"MANU")));
-    drawSeg(r3Lbl, 0.02f, y2, 0.20f, y3 - y2, lcd.isRecording || lcd.isResampling || lcd.midiPulse);
+    // Row 3: Beat display (1-2-3-4 during Loop-Track Play) OR REC/AUTO/MIDI status + Peak & Memory Bar
+    if (lcd.loopTrackOn && !lcd.isRecording && !lcd.isResampling) {
+        for (int b = 1; b <= 4; ++b) {
+            wchar_t bStr[2] = { (wchar_t)(L'0' + b), 0 };
+            drawSeg(bStr, 0.025f + (b - 1) * 0.048f, y2, 0.046f, y3 - y2, lcd.beatNumber == b);
+        }
+    } else {
+        const wchar_t* r3Lbl = lcd.isResampling ? L"RESMPL" :
+                               (lcd.isRecording ? L"REC" : (lcd.midiPulse ? L"MIDI" : (lcd.recAuto ? L"AUTO" : L"MANU")));
+        drawSeg(r3Lbl, 0.02f, y2, 0.20f, y3 - y2, lcd.isRecording || lcd.isResampling || lcd.midiPulse);
+    }
 
     // 14-segment peak meter (upper half of Row 3) + Flash Memory bar (lower thin bar)
     int segs = 14;

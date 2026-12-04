@@ -12,7 +12,7 @@ TEST_BIN    := $(BUILD_DIR)/test_su200_dsp
 
 WIN_CXXFLAGS := -O2 -std=c++20 -Wall -Wextra -Isrc -municode -mwindows
 WIN_LDFLAGS  := -static-libgcc -static-libstdc++ -Wl,-Bstatic -lstdc++ -lwinpthread -Wl,-Bdynamic \
-                -lgdiplus -lole32 -lcomdlg32 -lshell32 -lshlwapi -lwinmm -lavrt -luser32 -lgdi32
+                -lgdiplus -lole32 -lcomdlg32 -lshell32 -lshlwapi -lwinmm -lavrt -luser32 -lgdi32 -ladvapi32
 
 ASSETS := assets/ui_base.png assets/ui_lit.png assets/ui_pressed.png assets/knob_strip.png
 
@@ -36,7 +36,7 @@ $(RES_OBJ): src/resources.rc src/resource_ids.h $(ASSETS) | $(BUILD_DIR)
 win64: $(TARGET_EXE)
 
 $(TARGET_EXE): src/main_win32.cpp src/su200_types.h src/su200_adpcm.h src/su200_dsp.h \
-               src/su200_engine.h src/su200_lcd.h src/win_audio.h src/win_midi.h \
+               src/su200_engine.h src/su200_lcd.h src/win_audio.h src/win_asio.h src/win_midi.h \
                src/layout_coords.h $(RES_OBJ) | $(BUILD_DIR)
 	$(WIN_CXX) $(WIN_CXXFLAGS) src/main_win32.cpp $(RES_OBJ) -o $(TARGET_EXE) $(WIN_LDFLAGS)
 	@echo "Built standalone Windows 11 executable: $(TARGET_EXE)"

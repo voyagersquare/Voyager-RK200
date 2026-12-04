@@ -65,13 +65,79 @@ public:
         setStatus("Factory ", "Reset!  ", 1400);
     }
 
+    void clearAllBanks() {
+        std::lock_guard<std::mutex> lock(mtx);
+        stopAllVoices();
+        for (auto& p : pads) p.clear();
+        currentBank = 0;
+        pendingBank = -1;
+        selectedPad = 0;
+        activeEffect = FX_NONE;
+        loopTrackPlay = false;
+        scratchMode = false;
+        timeMode = false;
+        fx.reset();
+        recalcFlashUsage();
+        setStatus("NewProj ", "Cleared ", 1400);
+    }
+
+    void clearCurrentBank() {
+        std::lock_guard<std::mutex> lock(mtx);
+        stopAllVoices();
+        for (int p = 0; p < PADS_PER_BANK; ++p)
+            pads[currentBank * PADS_PER_BANK + p].clear();
+        recalcFlashUsage();
+        char b2[16];
+        std::snprintf(b2, sizeof(b2), "Bank %c  ", (char)('A' + currentBank));
+        setStatus("Cleared ", b2, 1200);
+    }
+
+    int exportCurrentBankToWavs(const std::string& folderPath) {
+        std::lock_guard<std::mutex> lock(mtx);
+        int count = 0;
+        for (int p = 0; p < PADS_PER_BANK; ++p) {
+            int idx = currentBank * PADS_PER_BANK + p;
+            if (!pads[idx].hasData) continue;
+            std::string fname = folderPath + "/SU200_" + padCode(idx) + ".wav";
+            if (saveWavFile(fname, pads[idx])) ++count;
+        }
+        char b2[16];
+        std::snprintf(b2, sizeof(b2), "%d WAVs  ", count);
+        setStatus("Export  ", b2, 1500);
+        return count;
+    }
+
+    void setMidiChannel(int ch) {
+        std::lock_guard<std::mutex> lock(mtx);
+        midiChannel = std::clamp(ch, 0, 16);
+        showMidiLcd();
+        statusHoldMs = 1200;
+    }
+    int getMidiChannel() const { std::lock_guard<std::mutex> lock(mtx); return midiChannel; }
+
+    void setMidiSyncExt(bool ext) {
+        std::lock_guard<std::mutex> lock(mtx);
+        midiSyncExt = ext;
+        showMidiLcd();
+        statusHoldMs = 1200;
+    }
+    bool isMidiSyncExt() const { std::lock_guard<std::mutex> lock(mtx); return midiSyncExt; }
+
+    void setDefaultRecGrade(SampleGrade g) {
+        std::lock_guard<std::mutex> lock(mtx);
+        recGrade = g;
+        setStatus("Grade   ", gradeName(g), 1000);
+    }
+    SampleGrade getDefaultRecGrade() const { std::lock_guard<std::mutex> lock(mtx); return recGrade; }
+
     // -----------------------------------------------------------------------
-    // Real-time Audio Callback (called from WASAPI thread or offline test)
+    // Real-time Audio Callback (called from ASIO/WASAPI thread or offline test)
     // inInterleaved may be nullptr if no capture device is active.
     // -----------------------------------------------------------------------
     void processAudioBlock(const float* inInterleaved, float* outInterleaved, int numFrames, float hostSr) {
         std::lock_guard<std::mutex> lock(mtx);
         if (hostSr <= 0.0f) hostSr = (float)HOST_SAMPLE_RATE;
+        lastHostSr = hostSr;
 
         // Smooth master volume & effect knobs to eliminate zipper noise
         float targetVol = knobVolume;
@@ -834,6 +900,8 @@ public:
         s.isResampling = resampling && (recState != REC_IDLE);
         s.midiSyncExt  = midiSyncExt;
         s.midiPulse    = (midiPulseFrames > 0);
+        s.loopTrackOn  = loopTrackPlay;
+        s.beatNumber   = std::clamp((int)std::floor(masterBeatPhase) + 1, 1, 4);
         s.peakLevel    = meterPeak;
         s.memUsedFrac  = std::clamp((float)cachedFlashBytes / (float)FLASH_MEMORY_BYTES, 0.0f, 1.0f);
 
@@ -908,6 +976,7 @@ private:
     // Clock & Tempo
     float  masterBpm       = 120.0f;
     double masterBeatPhase = 0.0;
+    float  lastHostSr      = (float)HOST_SAMPLE_RATE;
     std::chrono::steady_clock::time_point lastTapTime;
     bool hasLastTap = false;
 
@@ -1454,7 +1523,7 @@ private:
             return;
         }
         if (recState == REC_WAIT_TRG || recState == REC_ACTIVE) {
-            finishRecordingLocked((float)HOST_SAMPLE_RATE);
+            finishRecordingLocked(lastHostSr);
             return;
         }
         // Outside recording: stops all playing voices / toggles Loop-Track Play!
@@ -1563,7 +1632,10 @@ private:
             return;
         }
 
-        // 2. Pitch-Preserving Time-Stretch (Loop-Track Play OR TIME effect!)
+        // 2. Authentic Zero-Lag Sample-Direct LOOP REMIX (rearranges & reverses sample chunks!)
+        bool doLoopRemix = (activeEffect == FX_LOOP_REMIX) && !audioInFxTarget && (v.padIdx == selectedPad);
+
+        // 3. Pitch-Preserving Time-Stretch (Loop-Track Play OR TIME effect!)
         float tempoRatio = 1.0f;
         if (v.isLoopTrack) {
             float origBpm = std::clamp(slot.detectedBpm, 40.0f, 300.0f);
@@ -1571,6 +1643,25 @@ private:
         }
         if (timeMode && v.padIdx == selectedPad) {
             tempoRatio *= realtimeTimeRatio;
+        }
+
+        if (doLoopRemix) {
+            double normPh = (v.playPos - s0) / (double)len;
+            double remappedPh = normPh;
+            float env = 1.0f;
+            LoopRemixMapper::mapPhase(normPh, smoothFx1, smoothFx2, remappedPh, env);
+            double readFrame = s0 + remappedPh * (double)len;
+            readPcmInterp(slot, readFrame, outL, outR);
+            outL *= env;
+            outR *= env;
+            v.playPos += dir * baseStep * (double)tempoRatio * (double)v.pitchRatio;
+            if (slot.loopMode || v.isLoopTrack) {
+                while (v.playPos >= s1) v.playPos -= len;
+                while (v.playPos < s0)  v.playPos += len;
+            } else if (v.playPos >= s1 || v.playPos < s0) {
+                v.active = false;
+            }
+            return;
         }
 
         if (std::abs(tempoRatio - 1.0f) > 0.008f) {
@@ -1611,7 +1702,7 @@ private:
             return;
         }
 
-        // 3. Direct linear-interpolated playback (normal / reverse / Scale pitch)
+        // 4. Direct linear-interpolated playback (normal / reverse / Scale pitch)
         readPcmInterp(slot, v.playPos, outL, outR);
         v.playPos += dir * baseStep * (double)v.pitchRatio;
 

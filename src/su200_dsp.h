@@ -58,38 +58,99 @@ private:
 };
 
 // ---------------------------------------------------------------------------
+// Authentic Yamaha SU200 Sample-Direct Loop Remix Slice Remapper
+// Divides a loop into 8 or 16 rhythmic chunks, rearranges order (Knob 1 TYPE),
+// and applies reverse-slice & breakbeat variations (Knob 2 VARI) with zero lag!
+// ---------------------------------------------------------------------------
+struct LoopRemixMapper {
+    // Given normalized loop phase (0..1), returns remapped loop phase (0..1)
+    // and an edge crossfade envelope (0..1) to prevent slice-boundary clicks.
+    static void mapPhase(double normPhase, float typeKnob, float variKnob, double& outPhase, float& outEnv) {
+        static constexpr int PATTERNS[8][16] = {
+            // 0: Normal -> subtle stutter on 4 & 8
+            { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 },
+            // 1: Breakbeat Funk Swap (snare/kick shuffle)
+            { 0, 1, 6, 7, 4, 5, 2, 3, 8, 9, 14, 15, 12, 13, 10, 11 },
+            // 2: Stutter Roll (beat 1 & 3 machine-gun)
+            { 0, 0, 2, 3, 4, 5, 4, 7, 8, 8, 10, 11, 12, 12, 14, 14 },
+            // 3: Half-Bar Flip (2nd half leads 1st half)
+            { 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7 },
+            // 4: Jungle Chop (rapid 16th syncopation)
+            { 0, 4, 2, 6, 4, 0, 6, 2, 8, 12, 10, 14, 12, 8, 14, 15 },
+            // 5: Double-Drop Repeat
+            { 0, 1, 2, 3, 0, 1, 2, 3, 8, 9, 10, 11, 12, 13, 12, 13 },
+            // 6: Reverse Order Loop (descending beat chunks)
+            { 14, 15, 12, 13, 10, 11, 8, 9, 6, 7, 4, 5, 2, 3, 0, 1 },
+            // 7: Glitch / IDM Scramble
+            { 0, 0, 0, 5, 4, 11, 6, 6, 8, 3, 10, 10, 12, 15, 14, 7 }
+        };
+
+        normPhase = normPhase - std::floor(normPhase);
+        int typeIdx = std::clamp((int)(typeKnob * 7.99f), 0, 7);
+        int slices = (variKnob > 0.55f) ? 16 : 8;
+
+        double scaled = normPhase * slices;
+        int curSlice = std::clamp((int)scaled, 0, slices - 1);
+        double posInSlice = scaled - curSlice;
+
+        int srcSlice = (slices == 16)
+            ? PATTERNS[typeIdx][curSlice]
+            : (PATTERNS[typeIdx][curSlice * 2] / 2);
+
+        // VARI knob introduces additional deterministic permutations & reversed chunks
+        int variStep = (int)(variKnob * 5.99f);
+        if (variStep >= 2 && ((curSlice + variStep) % 4 == 3)) {
+            srcSlice = (srcSlice + variStep * 2) % slices;
+        }
+        bool reverseChunk = false;
+        if (variKnob > 0.28f) {
+            int revPeriod = (variKnob > 0.78f) ? 2 : ((variKnob > 0.52f) ? 3 : 4);
+            if (((curSlice + typeIdx) % revPeriod) == 1) {
+                reverseChunk = true;
+            }
+        }
+
+        double readPos = reverseChunk ? (1.0 - posInSlice) : posInSlice;
+        outPhase = ((double)srcSlice + readPos) / (double)slices;
+
+        // Smooth 5% boundary crossfade prevents clicks on hard chunk jumps
+        outEnv = 1.0f;
+        if (posInSlice < 0.05) outEnv = (float)(posInSlice / 0.05);
+        else if (posInSlice > 0.95) outEnv = (float)((1.0 - posInSlice) / 0.05);
+    }
+};
+
+// ---------------------------------------------------------------------------
 // Authentic Yamaha SU200 Multi-Effect DSP Processor (6 effects, 1 active at a time)
+// Fully sample-rate scaled for WASAPI (44.1kHz) and ASIO (44.1..192kHz)!
 // ---------------------------------------------------------------------------
 class EffectProcessor {
 public:
-    static constexpr int MAX_DELAY_SAMPLES  = 44100 * 2; // 2 sec buffer
-    static constexpr int MAX_REMIX_SAMPLES  = 44100 * 4; // 4 sec rolling bar capture
-    static constexpr int MAX_COMB_SAMPLES   = 2048;
+    static constexpr int MAX_DELAY_SAMPLES  = 192000 * 2; // 2 sec @ up to 192 kHz ASIO
+    static constexpr int MAX_COMB_SAMPLES   = 8192;       // up to 42 ms @ 192 kHz
 
     EffectProcessor() {
         delayBufL.assign(MAX_DELAY_SAMPLES, 0.0f);
         delayBufR.assign(MAX_DELAY_SAMPLES, 0.0f);
-        remixBufL.assign(MAX_REMIX_SAMPLES, 0.0f);
-        remixBufR.assign(MAX_REMIX_SAMPLES, 0.0f);
         combBufL.assign(MAX_COMB_SAMPLES, 0.0f);
         combBufR.assign(MAX_COMB_SAMPLES, 0.0f);
     }
 
     void reset() {
         filter.reset();
+        techFilter.reset();
         std::fill(delayBufL.begin(), delayBufL.end(), 0.0f);
         std::fill(delayBufR.begin(), delayBufR.end(), 0.0f);
-        std::fill(remixBufL.begin(), remixBufL.end(), 0.0f);
-        std::fill(remixBufR.begin(), remixBufR.end(), 0.0f);
         std::fill(combBufL.begin(), combBufL.end(), 0.0f);
         std::fill(combBufR.begin(), combBufR.end(), 0.0f);
         delayWrite = 0;
-        remixWrite = 0;
         combWrite = 0;
         lfoPhase = 0.0f;
         shCounter = 0.0f;
         shHoldL = shHoldR = 0.0f;
         dlyLpL = dlyLpR = 0.0f;
+        distLpL = distLpR = 0.0f;
+        distPreL = distPreR = 0.0f;
         sliceEnv = 1.0f;
         smoothedDelaySamp = 11025.0f;
     }
@@ -103,13 +164,10 @@ public:
         float knob1, float knob2,
         float bpm, double beatPhase, float sr
     ) {
-        // Always feed the rolling remix capture buffer so engaging LOOP REMIX is instant!
-        remixBufL[remixWrite] = l;
-        remixBufR[remixWrite] = r;
-        remixWrite = (remixWrite + 1) % MAX_REMIX_SAMPLES;
-
         switch (type) {
             case FX_NONE:
+            case FX_LOOP_REMIX:
+                // Note: FX_LOOP_REMIX performs direct zero-lag slice remapping inside Su200Engine::sampleVoice!
                 return;
 
             case FX_FILTER:
@@ -132,23 +190,20 @@ public:
             case FX_SLICE:
                 processSlice(l, r, knob1, knob2, beatPhase, sr);
                 return;
-
-            case FX_LOOP_REMIX:
-                processLoopRemix(l, r, knob1, knob2, bpm, beatPhase, sr);
-                return;
         }
     }
 
 private:
     void processDelay(float& l, float& r, float level, float timeKnob, float bpm, float sr) {
-        // Tempo-synced rhythmic divisions from 1/32 to 1/2 note
+        // Tempo-synced rhythmic divisions from 1/32 to 1/2 note with authentic tape pitch-glide
         static constexpr float DIVS[8] = { 0.125f, 0.25f, 0.375f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f };
         int divIdx = std::clamp((int)(timeKnob * 7.99f), 0, 7);
         float beatsPerSec = std::clamp(bpm, 60.0f, 240.0f) / 60.0f;
         float targetDelaySamp = std::clamp((DIVS[divIdx] / beatsPerSec) * sr, 64.0f, (float)(MAX_DELAY_SAMPLES - 8));
-        smoothedDelaySamp += 0.002f * (targetDelaySamp - smoothedDelaySamp);
+        // Sample-rate independent glide (~35ms time constant)
+        float glideCoeff = 1.0f - std::exp(-1.0f / (0.035f * sr));
+        smoothedDelaySamp += glideCoeff * (targetDelaySamp - smoothedDelaySamp);
 
-        // Read interpolated delay tap
         float readPos = (float)delayWrite - smoothedDelaySamp;
         if (readPos < 0.0f) readPos += MAX_DELAY_SAMPLES;
         int i0 = (int)readPos % MAX_DELAY_SAMPLES;
@@ -158,63 +213,86 @@ private:
         float wetL = delayBufL[i0] + (delayBufL[i1] - delayBufL[i0]) * frac;
         float wetR = delayBufR[i0] + (delayBufR[i1] - delayBufR[i0]) * frac;
 
-        // Warm tape-like feedback damping
-        dlyLpL += 0.35f * (wetL - dlyLpL);
-        dlyLpR += 0.35f * (wetR - dlyLpR);
+        // Warm Yamaha dub feedback low-pass (~4.5 kHz damping)
+        float dampCoeff = 1.0f - std::exp(-TWO_PI_F * 4500.0f / sr);
+        dlyLpL += dampCoeff * (wetL - dlyLpL);
+        dlyLpR += dampCoeff * (wetR - dlyLpR);
 
-        float fb = 0.12f + 0.72f * std::clamp(level, 0.0f, 1.0f);
-        delayBufL[delayWrite] = std::tanh(l + dlyLpR * fb); // subtle ping-pong spread
+        float fb = 0.15f + 0.74f * std::clamp(level, 0.0f, 1.0f);
+        delayBufL[delayWrite] = std::tanh(l + dlyLpR * fb);
         delayBufR[delayWrite] = std::tanh(r + dlyLpL * fb);
         delayWrite = (delayWrite + 1) % MAX_DELAY_SAMPLES;
 
-        float wetMix = std::clamp(level, 0.0f, 1.0f) * 0.85f;
+        float wetMix = std::clamp(level, 0.0f, 1.0f) * 0.88f;
         l = l + wetL * wetMix;
         r = r + wetR * wetMix;
     }
 
     void processDistLofi(float& l, float& r, float lofi, float drive, float sr) {
-        // 1. LO-FI: Sample-rate decimation + bit depth reduction
-        if (lofi > 0.02f) {
-            float decimateStep = 1.0f + std::pow(lofi, 2.0f) * 26.0f; // 44.1kHz down to ~1.6kHz
+        float srScale = sr / 44100.0f;
+
+        // 1. LO-FI: Sample-rate decimation (44.1kHz -> ~1.6kHz) + bit-depth quantization (14->3.5 bit)
+        if (lofi > 0.015f) {
+            float decimateStep = (1.0f + std::pow(lofi, 2.0f) * 26.0f) * srScale;
             shCounter += 1.0f;
             if (shCounter >= decimateStep) {
                 shCounter -= decimateStep;
                 shHoldL = l;
                 shHoldR = r;
             }
-            float bits = 14.0f - lofi * 10.5f; // 14-bit down to 3.5-bit
+            float bits = 14.0f - lofi * 10.5f;
             float levels = std::pow(2.0f, bits);
             float ql = std::round(shHoldL * levels) / levels;
             float qr = std::round(shHoldR * levels) / levels;
-            float mix = std::clamp(lofi * 1.4f, 0.0f, 1.0f);
+            float mix = std::clamp(lofi * 1.35f, 0.0f, 1.0f);
             l = l * (1.0f - mix) + ql * mix;
             r = r * (1.0f - mix) + qr * mix;
         }
 
-        // 2. DRIVE: Hard/warm overdrive + low-pass warmth (matches Yamaha's "distortion with lo-pass filter")
-        if (drive > 0.02f) {
-            float gain = 1.0f + std::pow(drive, 1.8f) * 24.0f;
-            float dl = std::tanh(l * gain + 0.08f * drive) - std::tanh(0.08f * drive);
-            float dr = std::tanh(r * gain + 0.08f * drive) - std::tanh(0.08f * drive);
-            // Gentle lo-pass smoothing to tame harsh digital fizz
-            float lpCut = 0.72f - drive * 0.42f;
-            distLpL += lpCut * (dl - distLpL);
-            distLpR += lpCut * (dr - distLpR);
-            float makeup = 1.0f / (1.0f + drive * 0.35f);
+        // 2. DRIVE: Authentic Yamaha SU200 "Distortion with Lo-Pass Filter"
+        if (drive > 0.015f) {
+            // Subtle high-pass pre-emphasis keeps bass tight before asymmetric clipping
+            float hpCoeff = 1.0f - std::exp(-TWO_PI_F * 95.0f / sr);
+            distPreL += hpCoeff * (l - distPreL);
+            distPreR += hpCoeff * (r - distPreR);
+            float preL = l - distPreL * (0.45f * drive);
+            float preR = r - distPreR * (0.45f * drive);
+
+            float gain = 1.0f + std::pow(drive, 1.85f) * 28.0f;
+            float dl = std::tanh(preL * gain + 0.12f * drive) - std::tanh(0.12f * drive);
+            float dr = std::tanh(preR * gain + 0.12f * drive) - std::tanh(0.12f * drive);
+
+            // Post-distortion warm low-pass filter (14 kHz -> 2.4 kHz as drive increases)
+            float lpHz = 14000.0f * std::pow(0.17f, drive);
+            float lpCoeff = 1.0f - std::exp(-TWO_PI_F * lpHz / sr);
+            distLpL += lpCoeff * (dl - distLpL);
+            distLpR += lpCoeff * (dr - distLpR);
+
+            float makeup = 1.0f / (1.0f + drive * 0.30f);
             l = distLpL * makeup;
             r = distLpR * makeup;
         }
-        (void)sr;
     }
 
     void processTechMod(float& l, float& r, float lfoDepth, float modSpeed, float sr) {
-        // Metallic synth-like resonant comb/flanger + subtle ring mod
-        float freq = 0.25f * std::pow(90.0f, std::clamp(modSpeed, 0.0f, 1.0f)); // 0.25 Hz .. 22.5 Hz
+        // Authentic Yamaha SU200 TECH MOD:
+        // Combines resonant LFO filter modulation ("LFO with resonance") + metallic comb flange!
+        float srScale = sr / 44100.0f;
+        float freq = 0.25f * std::pow(160.0f, std::clamp(modSpeed, 0.0f, 1.0f)); // 0.25 Hz .. 40 Hz
         lfoPhase += TWO_PI_F * freq / sr;
         if (lfoPhase >= TWO_PI_F) lfoPhase -= TWO_PI_F;
 
         float lfo = 0.5f + 0.5f * std::sin(lfoPhase);
-        float delaySamp = 18.0f + (1.0f - lfo) * (20.0f + 220.0f * std::clamp(lfoDepth, 0.0f, 1.0f));
+
+        // Stage 1: Resonant LFO-swept lowpass filter (signature techno synth-like sweep!)
+        float filtL = l, filtR = r;
+        float modCut = std::clamp(0.18f + lfo * (0.15f + 0.68f * lfoDepth), 0.05f, 0.96f);
+        float modRes = std::clamp(0.35f + 0.55f * lfoDepth, 0.0f, 0.92f);
+        techFilter.process(filtL, filtR, modCut, modRes, sr);
+
+        // Stage 2: Metallic high-feedback short comb flanger (0.4ms .. 6.5ms)
+        float delaySamp = (16.0f + (1.0f - lfo) * (18.0f + 210.0f * std::clamp(lfoDepth, 0.0f, 1.0f))) * srScale;
+        delaySamp = std::clamp(delaySamp, 2.0f, (float)(MAX_COMB_SAMPLES - 4));
         float rp = (float)combWrite - delaySamp;
         if (rp < 0.0f) rp += MAX_COMB_SAMPLES;
         int i0 = (int)rp % MAX_COMB_SAMPLES;
@@ -224,25 +302,25 @@ private:
         float cL = combBufL[i0] + (combBufL[i1] - combBufL[i0]) * frac;
         float cR = combBufR[i0] + (combBufR[i1] - combBufR[i0]) * frac;
 
-        float fb = 0.35f + 0.54f * std::clamp(lfoDepth, 0.0f, 1.0f);
-        combBufL[combWrite] = std::tanh(l + cL * fb);
-        combBufR[combWrite] = std::tanh(r - cR * fb); // stereo metallic phase inversion
+        float fb = 0.38f + 0.52f * std::clamp(lfoDepth, 0.0f, 1.0f);
+        combBufL[combWrite] = std::tanh(filtL + cL * fb);
+        combBufR[combWrite] = std::tanh(filtR - cR * fb); // stereo metallic spread
         combWrite = (combWrite + 1) % MAX_COMB_SAMPLES;
 
-        // Subtle metallic ring modulation shimmer at higher mod speeds
-        float ring = std::sin(lfoPhase * 8.0f);
-        float ringMix = std::clamp(lfoDepth * 0.35f, 0.0f, 0.35f);
+        // Metallic FM/ring-mod edge at upper LFO depths
+        float ring = std::sin(lfoPhase * 6.0f);
+        float ringMix = std::clamp((lfoDepth - 0.35f) * 0.45f, 0.0f, 0.30f);
 
-        float wet = 0.30f + 0.65f * std::clamp(lfoDepth, 0.0f, 1.0f);
-        float outL = l * (1.0f - wet * 0.5f) + cL * wet;
-        float outR = r * (1.0f - wet * 0.5f) + cR * wet;
+        float wet = 0.35f + 0.60f * std::clamp(lfoDepth, 0.0f, 1.0f);
+        float outL = filtL * (1.0f - wet * 0.45f) + cL * wet * 0.85f;
+        float outR = filtR * (1.0f - wet * 0.45f) + cR * wet * 0.85f;
         l = outL * (1.0f - ringMix) + (outL * ring) * ringMix;
         r = outR * (1.0f - ringMix) + (outR * ring) * ringMix;
     }
 
     void processSlice(float& l, float& r, float typeKnob, float gateTime, double beatPhase, float sr) {
-        // 12 Yamaha-inspired 16-step rhythmic slice gate patterns
-        static constexpr uint16_t PATTERNS[12] = {
+        // 16 Yamaha A-series / SU200 inspired 16-step rhythmic slice gate patterns
+        static constexpr uint16_t PATTERNS[16] = {
             0b1010101010101010, // 0: Straight 8ths
             0b1111111111111111, // 1: Machine-gun 16ths
             0b1011011010110110, // 2: Syncopated House
@@ -254,9 +332,13 @@ private:
             0b1100110010101111, // 8: Build-up Fill
             0b1010001010100110, // 9: Techno Groove
             0b1111000011110000, // 10: Half-bar Gate
-            0b1001100110100110  // 11: Jungle Chop
+            0b1001100110100110, // 11: Jungle Chop
+            0b1101101101101101, // 12: Triplet Feel
+            0b1010110010101110, // 13: 2-Step Garage
+            0b1110011011100100, // 14: Acid Gate
+            0b1001010010010111  // 15: Funk Syncopation
         };
-        int patIdx = std::clamp((int)(typeKnob * 11.99f), 0, 11);
+        int patIdx = std::clamp((int)(typeKnob * 15.99f), 0, 15);
         double stepF = std::fmod(beatPhase * 4.0, 16.0);
         if (stepF < 0.0) stepF += 16.0;
         int step = (int)stepF;
@@ -264,9 +346,11 @@ private:
 
         bool stepOn = (PATTERNS[patIdx] >> (15 - step)) & 1;
         float duty = 0.08f + 0.88f * std::clamp(gateTime, 0.0f, 1.0f);
-        float target = (stepOn && inStep < duty) ? 1.0f : 0.02f;
+        // Subtle rhythmic downbeat accent (1.08x on beats 1/2/3/4)
+        float accent = (step % 4 == 0) ? 1.06f : 0.94f;
+        float target = (stepOn && inStep < duty) ? accent : 0.015f;
 
-        // Crisp 3ms de-clicked gate smoothing
+        // Crisp 2ms attack / 6ms release de-clicked gate envelope
         float coeff = (target > sliceEnv) ? (1.0f - std::exp(-1.0f / (0.002f * sr)))
                                           : (1.0f - std::exp(-1.0f / (0.006f * sr)));
         sliceEnv += coeff * (target - sliceEnv);
@@ -274,65 +358,16 @@ private:
         r *= sliceEnv;
     }
 
-    void processLoopRemix(float& l, float& r, float typeKnob, float variKnob, float bpm, double beatPhase, float sr) {
-        // Yamaha SU200 Loop Remix: rearranges 8th/16th slices from recent 1-bar rolling audio buffer
-        // with optional reverse-slice playback controlled by VARI!
-        float barSec = (4.0f * 60.0f) / std::clamp(bpm, 60.0f, 240.0f);
-        int barSamples = std::clamp((int)(barSec * sr), 4096, MAX_REMIX_SAMPLES - 64);
-
-        // 8 distinct rhythmic slice rearrangement tables (8 eighth-note slices per bar)
-        static constexpr int REMIX_MAP[8][8] = {
-            { 0, 1, 2, 3, 4, 5, 6, 7 }, // 0: Straight / subtle vari
-            { 0, 0, 2, 1, 4, 4, 6, 7 }, // 1: Stutter 1 & 5
-            { 0, 3, 2, 1, 4, 7, 6, 5 }, // 2: Swap beats
-            { 0, 1, 0, 1, 4, 5, 6, 6 }, // 3: Double-drop
-            { 4, 5, 2, 3, 0, 1, 6, 7 }, // 4: Half-bar flip
-            { 0, 2, 4, 6, 1, 3, 5, 7 }, // 5: Interleave
-            { 7, 6, 5, 4, 3, 2, 1, 0 }, // 6: Reverse order
-            { 0, 0, 0, 3, 4, 6, 6, 7 }  // 7: Glitch break
-        };
-
-        int pat = std::clamp((int)(typeKnob * 7.99f), 0, 7);
-        int numSlices = (variKnob > 0.65f) ? 16 : 8;
-        int sliceLen = std::max(512, barSamples / numSlices);
-
-        double barFrac = std::fmod(beatPhase / 4.0, 1.0);
-        if (barFrac < 0.0) barFrac += 1.0;
-        int curSlice = std::clamp((int)(barFrac * numSlices), 0, numSlices - 1);
-        double posInSlice = (barFrac * numSlices) - curSlice;
-
-        int mapped = REMIX_MAP[pat][curSlice % 8];
-        // VARI knob introduces extra slice offsets & reverse playback of selected slices!
-        bool reverseSlice = (variKnob > 0.35f) && (((curSlice + pat) % 3) == 1) && (variKnob > 0.45f || (curSlice & 1));
-        int deltaSlices = (curSlice - mapped + numSlices) % numSlices;
-        if (deltaSlices == 0 && !reverseSlice) {
-            return; // pass dry audio cleanly
-        }
-
-        double readInSlice = reverseSlice ? (1.0 - posInSlice) : posInSlice;
-        int offsetFromWrite = deltaSlices * sliceLen + (int)((1.0 - readInSlice) * sliceLen);
-        offsetFromWrite = std::clamp(offsetFromWrite, 1, MAX_REMIX_SAMPLES - 2);
-        int rIdx = (remixWrite - offsetFromWrite + MAX_REMIX_SAMPLES) % MAX_REMIX_SAMPLES;
-
-        // Soft 4ms edge crossfade to prevent clicks at slice boundaries
-        float env = 1.0f;
-        if (posInSlice < 0.06) env = (float)(posInSlice / 0.06);
-        else if (posInSlice > 0.94) env = (float)((1.0 - posInSlice) / 0.06);
-
-        float mix = std::clamp(0.35f + variKnob * 0.65f, 0.0f, 1.0f);
-        l = l * (1.0f - mix) + (remixBufL[rIdx] * env) * mix;
-        r = r * (1.0f - mix) + (remixBufR[rIdx] * env) * mix;
-    }
-
     ResonantFilter filter;
+    ResonantFilter techFilter;
     std::vector<float> delayBufL, delayBufR;
-    std::vector<float> remixBufL, remixBufR;
     std::vector<float> combBufL, combBufR;
-    int delayWrite = 0, remixWrite = 0, combWrite = 0;
+    int delayWrite = 0, combWrite = 0;
     float lfoPhase = 0.0f;
     float shCounter = 0.0f, shHoldL = 0.0f, shHoldR = 0.0f;
     float dlyLpL = 0.0f, dlyLpR = 0.0f;
     float distLpL = 0.0f, distLpR = 0.0f;
+    float distPreL = 0.0f, distPreR = 0.0f;
     float sliceEnv = 1.0f;
     float smoothedDelaySamp = 11025.0f;
 };

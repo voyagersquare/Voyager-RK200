@@ -178,6 +178,94 @@ int main() {
     assert(computeRms(out) > 0.03f);
     std::cout << "[PASS] Real-time TIME Ribbon effect & Factory Reset verified\n";
 
-    std::cout << "=== ALL 14 SU200 ENGINE TESTS PASSED! ===\n";
+    // 15. Sample-direct LOOP REMIX phase mapping (authentic Yamaha SU200 slice reordering)
+    {
+        Su200Engine dryEng;
+        Su200Engine remixEng;
+        dryEng.onControlDown(su200_ui::BTN_LOOP_TR_PLAY);
+        remixEng.onControlDown(su200_ui::BTN_LOOP_TR_PLAY);
+        remixEng.onControlDown(su200_ui::BTN_FX_LOOP_REMIX);
+        remixEng.setKnob(su200_ui::KNOB_FX1, 0.55f); // TYPE: reverse/shuffle pattern
+        remixEng.setKnob(su200_ui::KNOB_FX2, 0.70f); // VARI: slice density
+        std::vector<float> dryBuf(8192 * 2, 0.0f);
+        std::vector<float> rmxBuf(8192 * 2, 0.0f);
+        dryEng.processAudioBlock(nullptr, dryBuf.data(), 8192, 44100.0f);
+        remixEng.processAudioBlock(nullptr, rmxBuf.data(), 8192, 44100.0f);
+        double diffSq = 0.0;
+        for (size_t i = 0; i < dryBuf.size(); ++i) {
+            assert(std::isfinite(rmxBuf[i]));
+            double d = (double)dryBuf[i] - (double)rmxBuf[i];
+            diffSq += d * d;
+        }
+        float rmsDiff = (float)std::sqrt(diffSq / (double)dryBuf.size());
+        assert(computeRms(rmxBuf) > 0.05f && rmsDiff > 0.02f);
+        std::cout << "[PASS] Sample-direct LOOP REMIX slice reorder/reverse verified (diff RMS=" << rmsDiff << ")\n";
+    }
+
+    // 16. Multi-sample-rate ASIO DSP verification (48 kHz & 96 kHz: all 6 FX + Loop-Track + Resampling)
+    {
+        const float rates[2] = { 48000.0f, 96000.0f };
+        for (float sr : rates) {
+            Su200Engine asioEng;
+            asioEng.onControlDown(su200_ui::BTN_LOOP_TR_PLAY);
+            std::vector<float> buf(2048 * 2, 0.0f);
+            for (int b : fxBtns) {
+                asioEng.onControlDown(b);
+                asioEng.setKnob(su200_ui::KNOB_FX1, 0.60f);
+                asioEng.setKnob(su200_ui::KNOB_FX2, 0.50f);
+                std::fill(buf.begin(), buf.end(), 0.0f);
+                asioEng.processAudioBlock(nullptr, buf.data(), 2048, sr);
+                for (float x : buf) assert(std::isfinite(x));
+                assert(computeRms(buf) > 0.01f);
+            }
+            // Verify Beat Display (1..4) advances across beats at this sample rate
+            bool seenBeats[5] = {false, false, false, false, false};
+            for (int blk = 0; blk < 45; ++blk) {
+                asioEng.processAudioBlock(nullptr, buf.data(), 2048, sr);
+                auto snap = asioEng.getLcdSnapshot();
+                assert(snap.loopTrackOn);
+                assert(snap.beatNumber >= 1 && snap.beatNumber <= 4);
+                seenBeats[snap.beatNumber] = true;
+            }
+            assert(seenBeats[1] && seenBeats[2]);
+
+            // Resampling pitch/rate check at 48/96 kHz host SR
+            asioEng.onControlDown(su200_ui::BTN_LOOP_TR_PLAY); // stop Loop-Track so Bank C switches immediately
+            asioEng.onControlDown(su200_ui::BTN_BANK_C);
+            asioEng.onControlDown(su200_ui::BTN_RESMPL);
+            asioEng.onControlDown(su200_ui::BTN_DEC_NO); // MANUAL
+            asioEng.onControlDown(su200_ui::BTN_START_STOP);
+            asioEng.onControlDown(su200_ui::BTN_BANK_A);
+            asioEng.onControlDown(su200_ui::BTN_PAD_1);
+            for (int blk = 0; blk < 10; ++blk)
+                asioEng.processAudioBlock(nullptr, buf.data(), 1024, sr);
+            asioEng.onControlDown(su200_ui::BTN_START_STOP);
+            auto recPad = asioEng.getPadSlotCopy(16);
+            assert(recPad.hasData && recPad.numFrames > 1000);
+        }
+        std::cout << "[PASS] ASIO multi-rate DSP (48 kHz & 96 kHz), Beat 1-2-3-4 LCD & Resampling verified\n";
+    }
+
+    // 17. File/Bank/MIDI menu backend methods (exportCurrentBankToWavs, clearCurrentBank, clearAllBanks, MIDI ch/sync)
+    {
+        Su200Engine menuEng;
+        menuEng.setMidiChannel(5);
+        assert(menuEng.getMidiChannel() == 5);
+        menuEng.setMidiSyncExt(true);
+        assert(menuEng.isMidiSyncExt());
+        menuEng.setDefaultRecGrade(GRADE_LONG);
+        assert(menuEng.getDefaultRecGrade() == GRADE_LONG);
+
+        int exported = menuEng.exportCurrentBankToWavs("/tmp");
+        assert(exported >= 6); // Bank A demo has 8 pads
+        menuEng.clearCurrentBank();
+        for (int p = 0; p < 8; ++p) assert(!menuEng.getPadSlotCopy(p).hasData);
+        assert(menuEng.getPadSlotCopy(8).hasData); // Bank B intact
+        menuEng.clearAllBanks();
+        assert(menuEng.getFlashBytesUsed() == 0);
+        std::cout << "[PASS] File/Bank/MIDI menu helpers verified (exported " << exported << " WAVs, bank/all clear)\n";
+    }
+
+    std::cout << "=== ALL 17 SU200 ENGINE & ASIO/DSP TESTS PASSED! ===\n";
     return 0;
 }

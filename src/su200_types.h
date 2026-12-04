@@ -191,6 +191,8 @@ struct LcdSnapshot {
     bool isResampling = false;
     bool midiSyncExt  = false;
     bool midiPulse    = false;
+    bool loopTrackOn  = false;
+    int  beatNumber   = 1;     // 1..4 beat indicator during Loop-Track Play
     float peakLevel   = 0.0f;  // 0..1
     float memUsedFrac = 0.0f;  // 0..1 of 896 KB
     char line1[16]    = "LoopTr  ";
