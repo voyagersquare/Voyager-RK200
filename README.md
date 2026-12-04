@@ -23,7 +23,7 @@ Autentična standalone Windows 11 emulacija **Yamaha SU200** samplera, s fotorea
 - **Autentična arhitektura memorije i polifonije**:
   - **6 glasova** u mono načinu rada (**3 glasa** u stereo načinu; 4 glasa kad je uključen `SCRATCH`).
   - **24 sempla** (3 banke `A`, `B`, `C` × 8 padova) + 1 namjenski pad **`AUDIO IN`**.
-  - **896 KB neproširive Flash memorije** s 4-bitnim ADPCM sažimanjem i automatskim trajnim spremanjem (`su200_flash.bin`).
+  - **896 KB neproširive Flash memorije** s 4-bitnim ADPCM sažimanjem i automatskim trajnim spremanjem u `%LOCALAPPDATA%\Voyager-RK200\su200_flash.su2f` (ne ostavlja datoteke uz `.exe`).
   - **4 kvalitete snimanja (Grades)**: `HI` (44.1 kHz / 42 s mono), `STD` (22.05 kHz / 83 s), `LONG` (11.025 kHz / 166 s) i `EXLG` (5.5125 kHz / 333 s).
 - **Loop-Track Play (Automatska BPM sinkronizacija)**:
   - Automatska analiza tempa svih `LOOP` padova i real-time pitch-preserving time-stretch sinkronizacija (60–240 BPM) uz live mute/unmute po padovima, prikaz takta `1 2 3 4` na LCD-u i glatko prebacivanje banaka na kraju takta.
@@ -41,7 +41,7 @@ Autentična standalone Windows 11 emulacija **Yamaha SU200** samplera, s fotorea
   - `GATE/TRIGGER`, `ONE SHOT/LOOP`, `NORMAL/REVERSE`, `START POINT`, `END POINT`, `POINT CLEAR`, `DELETE/EXTRACT`.
   - `JOB` meni (ispod padova 1–8): `SCALE`, `TIME STRETCH`, `COPY`, `PAD VOL`, `SAVE` (WAV), `LOAD` (WAV), `DELETE`, `MIDI`.
 - **SmartMedia Card & Drag-and-Drop**:
-  - Povucite bilo koju `.wav` datoteku izravno na Pad `1–8` ili koristite `File` izbornik / **`3.3V CARD`** za uvoz/izvoz WAV-ova i `.su2f` projekata.
+  - Povucite bilo koju `.wav` datoteku izravno na Pad `1–8` ili koristite `File` izbornik za uvoz/izvoz WAV-ova i `.su2f` projekata.
 - **MIDI In**:
   - Native Windows `WinMM` MIDI ulaz: 24 bijele tipke počevši od `C1` (MIDI 36–76) okidaju sve padove banaka A/B/C osjetljivo na velocity + **MIDI Clock** (`0xF8`/`0xFA`/`0xFC`) sinkronizacija i filtriranje po MIDI kanalu.
 
@@ -65,7 +65,6 @@ Autentična standalone Windows 11 emulacija **Yamaha SU200** samplera, s fotorea
 | `S` | `SCRATCH` (koristite vertikalnu Ribbon traku mišem) |
 | `J` / `Esc` | `JOB` / `EXIT` |
 | `-` / `+` | `-1/NO` / `+1/YES` (`BPM`) |
-| Desni klik | Brzi kontekstni izbornik (SmartMedia WAV/Bank, ASIO/WASAPI, MIDI) |
 
 ---
 

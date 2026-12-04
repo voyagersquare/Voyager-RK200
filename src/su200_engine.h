@@ -837,10 +837,52 @@ public:
     }
 
     // -----------------------------------------------------------------------
-    // UI State Queries (called at 60 FPS by Win32 UI thread)
+    // UI State Queries (single-lock snapshot for glitch-free ASIO/WASAPI audio!)
     // -----------------------------------------------------------------------
+    struct UiSnapshot {
+        std::array<bool, su200_ui::BTN_COUNT> lit{};
+        std::array<float, su200_ui::KNOB_COUNT> knobs{};
+        bool ribbonTouching = false;
+        float ribbonPos = 0.5f;
+        LcdSnapshot lcd;
+    };
+
+    UiSnapshot getUiSnapshot() const {
+        std::lock_guard<std::mutex> lock(mtx);
+        UiSnapshot snap;
+        for (int i = 0; i < su200_ui::BTN_COUNT; ++i) {
+            snap.lit[i] = isControlLitUnlocked(i);
+        }
+        snap.knobs[su200_ui::KNOB_VOLUME] = knobVolume;
+        snap.knobs[su200_ui::KNOB_FX1]    = knobFx1;
+        snap.knobs[su200_ui::KNOB_FX2]    = knobFx2;
+        snap.ribbonTouching = ribbonTouching;
+        snap.ribbonPos      = ribbonPos;
+        snap.lcd            = getLcdSnapshotUnlocked();
+        return snap;
+    }
+
     bool isControlLit(int ctrlId) const {
         std::lock_guard<std::mutex> lock(mtx);
+        return isControlLitUnlocked(ctrlId);
+    }
+
+    LcdSnapshot getLcdSnapshot() const {
+        std::lock_guard<std::mutex> lock(mtx);
+        return getLcdSnapshotUnlocked();
+    }
+
+    int getSelectedPad() const { std::lock_guard<std::mutex> lock(mtx); return selectedPad; }
+    int getCurrentBank() const { std::lock_guard<std::mutex> lock(mtx); return currentBank; }
+    int getFlashBytesUsed() const { std::lock_guard<std::mutex> lock(mtx); return cachedFlashBytes; }
+    float getMasterBpm() const { std::lock_guard<std::mutex> lock(mtx); return masterBpm; }
+    float getRibbonPos() const { std::lock_guard<std::mutex> lock(mtx); return ribbonPos; }
+    bool isRibbonTouching() const { std::lock_guard<std::mutex> lock(mtx); return ribbonTouching; }
+    void setMicInputActive(bool mic) { std::lock_guard<std::mutex> lock(mtx); micMode = mic; }
+    const SampleSlot& getPadSlotCopy(int idx) const { return pads[std::clamp(idx, 0, TOTAL_PADS - 1)]; }
+
+private:
+    bool isControlLitUnlocked(int ctrlId) const {
         using namespace su200_ui;
         switch (ctrlId) {
             case BTN_FX_LOOP_REMIX: return activeEffect == FX_LOOP_REMIX;
@@ -875,7 +917,6 @@ public:
             if (recState != REC_IDLE && padIdx == recTargetPad) return true;
             if (jobMode == JOB_MENU) return true;
             if (jobMode == JOB_SCALE) return true;
-            // Pad glows brightly when playing or unmuted in Loop-Track Play, or selected!
             for (const auto& v : voices) {
                 if (v.active && v.padIdx == padIdx && !(v.isLoopTrack && v.loopMuted))
                     return true;
@@ -885,8 +926,7 @@ public:
         return false;
     }
 
-    LcdSnapshot getLcdSnapshot() const {
-        std::lock_guard<std::mutex> lock(mtx);
+    LcdSnapshot getLcdSnapshotUnlocked() const {
         LcdSnapshot s;
         const auto& slot = pads[selectedPad];
         s.stereo       = (recState != REC_IDLE) ? recStereo : slot.stereo;
@@ -923,17 +963,6 @@ public:
         }
         return s;
     }
-
-    int getSelectedPad() const { std::lock_guard<std::mutex> lock(mtx); return selectedPad; }
-    int getCurrentBank() const { std::lock_guard<std::mutex> lock(mtx); return currentBank; }
-    int getFlashBytesUsed() const { std::lock_guard<std::mutex> lock(mtx); return cachedFlashBytes; }
-    float getMasterBpm() const { std::lock_guard<std::mutex> lock(mtx); return masterBpm; }
-    float getRibbonPos() const { std::lock_guard<std::mutex> lock(mtx); return ribbonPos; }
-    bool isRibbonTouching() const { std::lock_guard<std::mutex> lock(mtx); return ribbonTouching; }
-    void setMicInputActive(bool mic) { std::lock_guard<std::mutex> lock(mtx); micMode = mic; }
-    const SampleSlot& getPadSlotCopy(int idx) const { return pads[std::clamp(idx, 0, TOTAL_PADS - 1)]; }
-
-private:
     enum ConfirmType { CONFIRM_NONE, CONFIRM_DELETE, CONFIRM_EXTRACT, CONFIRM_CLEAR_BANK };
 
     mutable std::mutex mtx;

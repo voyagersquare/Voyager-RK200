@@ -12,7 +12,7 @@ TEST_BIN    := $(BUILD_DIR)/test_su200_dsp
 
 WIN_CXXFLAGS := -O2 -std=c++20 -Wall -Wextra -Isrc -municode -mwindows
 WIN_LDFLAGS  := -static-libgcc -static-libstdc++ -Wl,-Bstatic -lstdc++ -lwinpthread -Wl,-Bdynamic \
-                -lgdiplus -lole32 -lcomdlg32 -lshell32 -lshlwapi -lwinmm -lavrt -luser32 -lgdi32 -ladvapi32
+                -lgdiplus -lole32 -lcomdlg32 -lshell32 -lshlwapi -lwinmm -lavrt -luser32 -lgdi32 -ladvapi32 -lmsimg32
 
 ASSETS := assets/ui_base.png assets/ui_lit.png assets/ui_pressed.png assets/knob_strip.png
 
