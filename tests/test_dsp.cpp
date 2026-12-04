@@ -276,6 +276,63 @@ int main() {
         std::cout << "[PASS] File/Bank/MIDI menu helpers verified (exported " << exported << " WAVs, bank/all clear)\n";
     }
 
-    std::cout << "=== ALL 17 SU200 ENGINE & ASIO/DSP TESTS PASSED! ===\n";
+    // 18. Empty Pad Selection LED Persistence + WAVE_FORMAT_EXTENSIBLE (0xFFFE) 24-bit WAV + UTF-8 Croatian path
+    {
+        Su200Engine padEng;
+        // Pad 1 (A-1) must be lit/selected on empty startup
+        assert(padEng.isControlLit(su200_ui::BTN_PAD_1));
+        assert(!padEng.isControlLit(su200_ui::BTN_PAD_3));
+        // Clicking empty Pad 3 selects it and keeps Pad 3 lit even after mouse release!
+        padEng.onControlDown(su200_ui::BTN_PAD_3);
+        padEng.onControlUp(su200_ui::BTN_PAD_3);
+        assert(padEng.getSelectedPad() == 2);
+        assert(padEng.isControlLit(su200_ui::BTN_PAD_3));
+        assert(!padEng.isControlLit(su200_ui::BTN_PAD_1));
+
+        // Craft a genuine DAW-style WAVE_FORMAT_EXTENSIBLE (0xFFFE) 24-bit Stereo WAV with Croatian UTF-8 path!
+        const std::string extPath = "/tmp/Skladište_čćđšž_24bit_ext.wav";
+        {
+            FILE* wf = openFileUtf8(extPath, true);
+            assert(wf != nullptr);
+            uint32_t frames = 2205;
+            uint16_t ch = 2, bps = 24;
+            uint32_t sr = 48000;
+            uint32_t dataBytes = frames * ch * 3;
+            uint32_t fmtSize = 40;
+            uint32_t riffSize = 4 + (8 + fmtSize) + (8 + dataBytes);
+            uint16_t fmtExt = 0xFFFE;
+            uint32_t byteRate = sr * ch * 3;
+            uint16_t blockAlign = ch * 3;
+            uint16_t cbSize = 22, validBits = 24;
+            uint32_t chMask = 3;
+            uint8_t subGuidPcm[16] = { 0x01,0x00,0x00,0x00, 0x00,0x00, 0x10,0x00, 0x80,0x00, 0x00,0xAA,0x00,0x38,0x9B,0x71 };
+
+            std::fwrite("RIFF", 1, 4, wf); std::fwrite(&riffSize, 4, 1, wf); std::fwrite("WAVE", 1, 4, wf);
+            std::fwrite("fmt ", 1, 4, wf); std::fwrite(&fmtSize, 4, 1, wf);
+            std::fwrite(&fmtExt, 2, 1, wf); std::fwrite(&ch, 2, 1, wf); std::fwrite(&sr, 4, 1, wf);
+            std::fwrite(&byteRate, 4, 1, wf); std::fwrite(&blockAlign, 2, 1, wf); std::fwrite(&bps, 2, 1, wf);
+            std::fwrite(&cbSize, 2, 1, wf); std::fwrite(&validBits, 2, 1, wf); std::fwrite(&chMask, 4, 1, wf);
+            std::fwrite(subGuidPcm, 1, 16, wf);
+            std::fwrite("data", 1, 4, wf); std::fwrite(&dataBytes, 4, 1, wf);
+            for (uint32_t i = 0; i < frames; ++i) {
+                float s = 0.65f * std::sin(TWO_PI_F * 440.0f * (float)i / (float)sr);
+                int32_t v = (int32_t)(s * 8388607.0f);
+                uint8_t b3[3] = { (uint8_t)(v & 0xFF), (uint8_t)((v >> 8) & 0xFF), (uint8_t)((v >> 16) & 0xFF) };
+                std::fwrite(b3, 1, 3, wf);
+                std::fwrite(b3, 1, 3, wf);
+            }
+            std::fclose(wf);
+        }
+        assert(padEng.importWavToPad(padEng.getSelectedPad(), extPath, GRADE_HI));
+        assert(padEng.getPadSlotCopy(2).hasData);
+        assert(!padEng.getPadSlotCopy(2).loopMode); // ONE SHOT default
+        std::vector<float> testOut(2048 * 2, 0.0f);
+        padEng.onControlDown(su200_ui::BTN_PAD_3);
+        padEng.processAudioBlock(nullptr, testOut.data(), 2048, 44100.0f);
+        assert(computeRms(testOut) > 0.1f);
+        std::cout << "[PASS] Empty pad selection LED stays lit + 24-bit WAVE_FORMAT_EXTENSIBLE + UTF-8 Croatian WAV import verified\n";
+    }
+
+    std::cout << "=== ALL 18 VOYAGER RK-200 ENGINE & ASIO/DSP TESTS PASSED! ===\n";
     return 0;
 }

@@ -379,7 +379,13 @@ void openLoadWavDialog(HWND hwnd, int targetPad) {
     ofn.lpstrTitle = L"Voyager RK-200 — Import WAV to Pad";
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
     if (GetOpenFileNameW(&ofn)) {
-        gApp->engine.importWavToPad(targetPad, wideToUtf8(fileBuf), gApp->engine.getDefaultRecGrade());
+        bool ok = gApp->engine.importWavToPad(targetPad, wideToUtf8(fileBuf), gApp->engine.getDefaultRecGrade());
+        InvalidateRect(hwnd, nullptr, FALSE);
+        if (!ok) {
+            std::wstring err = L"Nije moguće učitati datoteku:\n" + std::wstring(fileBuf) +
+                               L"\n\nPodržani su nekomprimirani WAV formati (8/16/24/32-bit PCM i 32/64-bit Float).";
+            MessageBoxW(hwnd, err.c_str(), L"Voyager RK-200 — Greška pri uvozu WAV-a", MB_OK | MB_ICONWARNING);
+        }
     }
 }
 

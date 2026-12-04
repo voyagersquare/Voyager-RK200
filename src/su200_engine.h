@@ -750,51 +750,58 @@ public:
 
     bool saveFlashMemory(const std::string& path) const {
         std::lock_guard<std::mutex> lock(mtx);
-        std::ofstream f(path, std::ios::binary);
+        FILE* f = openFileUtf8(path, true);
         if (!f) return false;
         const char magic[4] = { 'S', 'U', '2', 'F' };
         uint32_t ver = 1;
-        f.write(magic, 4);
-        f.write(reinterpret_cast<const char*>(&ver), 4);
-        f.write(reinterpret_cast<const char*>(&masterBpm), 4);
+        std::fwrite(magic, 1, 4, f);
+        std::fwrite(&ver, 4, 1, f);
+        std::fwrite(&masterBpm, 4, 1, f);
         for (int i = 0; i < TOTAL_PADS; ++i) {
             const auto& s = pads[i];
             uint8_t flags = (s.hasData ? 1 : 0) | (s.stereo ? 2 : 0) | (s.gateMode ? 4 : 0)
                           | (s.loopMode ? 8 : 0) | (s.reverseMode ? 16 : 0);
             uint8_t gr = (uint8_t)s.grade;
             uint8_t vol = (uint8_t)s.padVolume;
-            f.write(reinterpret_cast<const char*>(&flags), 1);
-            f.write(reinterpret_cast<const char*>(&gr), 1);
-            f.write(reinterpret_cast<const char*>(&vol), 1);
+            std::fwrite(&flags, 1, 1, f);
+            std::fwrite(&gr, 1, 1, f);
+            std::fwrite(&vol, 1, 1, f);
             char lbl[8] = {};
             std::strncpy(lbl, s.label.c_str(), 7);
-            f.write(lbl, 8);
+            std::fwrite(lbl, 1, 8, f);
             int32_t nf = s.numFrames, sf = s.startFrame, ef = s.endFrame;
-            f.write(reinterpret_cast<const char*>(&nf), 4);
-            f.write(reinterpret_cast<const char*>(&sf), 4);
-            f.write(reinterpret_cast<const char*>(&ef), 4);
+            std::fwrite(&nf, 4, 1, f);
+            std::fwrite(&sf, 4, 1, f);
+            std::fwrite(&ef, 4, 1, f);
             if (s.hasData && s.numFrames > 0) {
                 auto enc = AdpcmCodec::encode(s.pcm.data(), s.pcm.size());
                 uint32_t encBytes = (uint32_t)enc.size();
-                f.write(reinterpret_cast<const char*>(&encBytes), 4);
-                f.write(reinterpret_cast<const char*>(enc.data()), encBytes);
+                std::fwrite(&encBytes, 4, 1, f);
+                std::fwrite(enc.data(), 1, encBytes, f);
             }
         }
-        return (bool)f;
+        bool ok = (std::ferror(f) == 0);
+        std::fclose(f);
+        return ok;
     }
 
     bool loadFlashMemory(const std::string& path) {
-        std::ifstream f(path, std::ios::binary);
+        FILE* f = openFileUtf8(path, false);
         if (!f) return false;
-        char magic[4];
+        char magic[4] = {};
         uint32_t ver = 0;
-        f.read(magic, 4);
-        f.read(reinterpret_cast<char*>(&ver), 4);
-        if (std::memcmp(magic, "SU2F", 4) != 0 || ver != 1) return false;
+        if (std::fread(magic, 1, 4, f) != 4 || std::fread(&ver, 4, 1, f) != 1 ||
+            std::memcmp(magic, "SU2F", 4) != 0 || ver != 1) {
+            std::fclose(f);
+            return false;
+        }
 
         std::lock_guard<std::mutex> lock(mtx);
         stopAllVoices();
-        f.read(reinterpret_cast<char*>(&masterBpm), 4);
+        if (std::fread(&masterBpm, 4, 1, f) != 1) {
+            std::fclose(f);
+            return false;
+        }
         masterBpm = std::clamp(masterBpm, 60.0f, 240.0f);
         for (int i = 0; i < TOTAL_PADS; ++i) {
             auto& s = pads[i];
@@ -802,13 +809,15 @@ public:
             uint8_t flags = 0, gr = 1, vol = 100;
             char lbl[8] = {};
             int32_t nf = 0, sf = 0, ef = 0;
-            f.read(reinterpret_cast<char*>(&flags), 1);
-            f.read(reinterpret_cast<char*>(&gr), 1);
-            f.read(reinterpret_cast<char*>(&vol), 1);
-            f.read(lbl, 8);
-            f.read(reinterpret_cast<char*>(&nf), 4);
-            f.read(reinterpret_cast<char*>(&sf), 4);
-            f.read(reinterpret_cast<char*>(&ef), 4);
+            if (std::fread(&flags, 1, 1, f) != 1 ||
+                std::fread(&gr, 1, 1, f) != 1 ||
+                std::fread(&vol, 1, 1, f) != 1 ||
+                std::fread(lbl, 1, 8, f) != 8 ||
+                std::fread(&nf, 4, 1, f) != 1 ||
+                std::fread(&sf, 4, 1, f) != 1 ||
+                std::fread(&ef, 4, 1, f) != 1) {
+                break;
+            }
             s.hasData = (flags & 1) != 0;
             s.stereo = (flags & 2) != 0;
             s.gateMode = (flags & 4) != 0;
@@ -823,15 +832,16 @@ public:
             s.endFrame = ef;
             if (s.hasData && nf > 0) {
                 uint32_t encBytes = 0;
-                f.read(reinterpret_cast<char*>(&encBytes), 4);
+                if (std::fread(&encBytes, 4, 1, f) != 1 || encBytes > 16 * 1024 * 1024) break;
                 std::vector<uint8_t> enc(encBytes);
-                f.read(reinterpret_cast<char*>(enc.data()), encBytes);
+                if (std::fread(enc.data(), 1, encBytes, f) != encBytes) break;
                 size_t totalSamp = (size_t)nf * (s.stereo ? 2 : 1);
                 s.pcm = AdpcmCodec::decode(enc.data(), totalSamp);
                 s.recalculateBpm();
                 s.updateFlashBytes();
             }
         }
+        std::fclose(f);
         recalcFlashUsage();
         return true;
     }
@@ -921,7 +931,8 @@ private:
                 if (v.active && v.padIdx == padIdx && !(v.isLoopTrack && v.loopMuted))
                     return true;
             }
-            if (padIdx == selectedPad && pads[padIdx].hasData) return true;
+            // Keep currently selected pad ALWAYS lit (empty or loaded!) just like real hardware
+            if (padIdx == selectedPad) return true;
         }
         return false;
     }
