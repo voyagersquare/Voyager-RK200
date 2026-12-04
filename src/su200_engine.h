@@ -42,7 +42,7 @@ public:
     std::function<void(int padIdx)> onRequestLoadDialog;
 
     Su200Engine() {
-        populateFactoryDemoBank(pads);
+        for (auto& p : pads) p.clear();
         selectedPad = 0;
         recalcFlashUsage();
     }
@@ -62,7 +62,7 @@ public:
         masterBpm = 120.0f;
         fx.reset();
         recalcFlashUsage();
-        setStatus("Factory ", "Reset!  ", 1400);
+        setStatus("DemoBank", "Loaded! ", 1400);
     }
 
     void clearAllBanks() {
@@ -98,7 +98,7 @@ public:
         for (int p = 0; p < PADS_PER_BANK; ++p) {
             int idx = currentBank * PADS_PER_BANK + p;
             if (!pads[idx].hasData) continue;
-            std::string fname = folderPath + "/SU200_" + padCode(idx) + ".wav";
+            std::string fname = folderPath + "/RK200_" + padCode(idx) + ".wav";
             if (saveWavFile(fname, pads[idx])) ++count;
         }
         char b2[16];
@@ -729,7 +729,7 @@ public:
         if (dot != std::string::npos) base = base.substr(0, dot);
         if (base.size() > 6) base = base.substr(0, 6);
         temp.label = base;
-        temp.loopMode = (temp.durationSec() >= 1.2f);
+        temp.loopMode = false;
         temp.gateMode = false;
         temp.padVolume = 100;
 
@@ -1036,7 +1036,7 @@ private:
     // Metering & LCD Status
     float meterPeak        = 0.0f;
     int   cachedFlashBytes = 0;
-    char  statusLine1[16]  = "SU200   ";
+    char  statusLine1[16]  = "RK-200  ";
     char  statusLine2[16]  = "READY   ";
     int   statusHoldMs     = 1400;
 
@@ -1580,7 +1580,7 @@ private:
             stopVoicesForPad(recTargetPad);
             resampleToGrade(recBuffer.data(), capturedFrames, 2, hostSr, recGrade, recStereo, true, pads[recTargetPad]);
             pads[recTargetPad].label = resampling ? "RESMPL" : "SAMPLE";
-            pads[recTargetPad].loopMode = (pads[recTargetPad].durationSec() >= 1.2f);
+            pads[recTargetPad].loopMode = false;
             pads[recTargetPad].gateMode = false;
             pads[recTargetPad].padVolume = 100;
             selectedPad = recTargetPad;

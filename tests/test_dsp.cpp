@@ -29,11 +29,17 @@ int main() {
         std::cout << "[PASS] 4-bit ADPCM encode/decode (RMS in=" << rmsIn << ", out=" << rmsOut << ")\n";
     }
 
-    // 2. Engine initialization & 896 KB Flash memory budget
+    // 2. Engine clean empty startup (zero samples, ONE SHOT/LOOP off) + Factory demo bank 896 KB budget
     Su200Engine eng;
+    assert(eng.getFlashBytesUsed() == 0);
+    assert(!eng.isControlLit(su200_ui::BTN_ONESHOT_LOOP));
+    for (int p = 0; p < TOTAL_PADS; ++p) assert(!eng.getPadSlotCopy(p).hasData);
+    std::cout << "[PASS] Clean empty startup verified (0 KB Flash, ONE SHOT/LOOP OFF)\n";
+
+    eng.resetToFactoryDemo();
     int flashUsed = eng.getFlashBytesUsed();
     assert(flashUsed > 10000 && flashUsed <= FLASH_MEMORY_BYTES);
-    std::cout << "[PASS] Factory demo bank loaded (" << (flashUsed / 1024) << " KB / 896 KB Flash)\n";
+    std::cout << "[PASS] Demo bank loaded for DSP tests (" << (flashUsed / 1024) << " KB / 896 KB Flash)\n";
 
     // 3. Normal Pad Play + Audio Output RMS check
     std::vector<float> out(4096 * 2, 0.0f);
@@ -178,10 +184,12 @@ int main() {
     assert(computeRms(out) > 0.03f);
     std::cout << "[PASS] Real-time TIME Ribbon effect & Factory Reset verified\n";
 
-    // 15. Sample-direct LOOP REMIX phase mapping (authentic Yamaha SU200 slice reordering)
+    // 15. Sample-direct LOOP REMIX phase mapping (authentic slice reordering)
     {
         Su200Engine dryEng;
         Su200Engine remixEng;
+        dryEng.resetToFactoryDemo();
+        remixEng.resetToFactoryDemo();
         dryEng.onControlDown(su200_ui::BTN_LOOP_TR_PLAY);
         remixEng.onControlDown(su200_ui::BTN_LOOP_TR_PLAY);
         remixEng.onControlDown(su200_ui::BTN_FX_LOOP_REMIX);
@@ -207,6 +215,7 @@ int main() {
         const float rates[2] = { 48000.0f, 96000.0f };
         for (float sr : rates) {
             Su200Engine asioEng;
+            asioEng.resetToFactoryDemo();
             asioEng.onControlDown(su200_ui::BTN_LOOP_TR_PLAY);
             std::vector<float> buf(2048 * 2, 0.0f);
             for (int b : fxBtns) {
@@ -241,7 +250,7 @@ int main() {
                 asioEng.processAudioBlock(nullptr, buf.data(), 1024, sr);
             asioEng.onControlDown(su200_ui::BTN_START_STOP);
             auto recPad = asioEng.getPadSlotCopy(16);
-            assert(recPad.hasData && recPad.numFrames > 1000);
+            assert(recPad.hasData && recPad.numFrames > 1000 && !recPad.loopMode);
         }
         std::cout << "[PASS] ASIO multi-rate DSP (48 kHz & 96 kHz), Beat 1-2-3-4 LCD & Resampling verified\n";
     }
@@ -249,6 +258,7 @@ int main() {
     // 17. File/Bank/MIDI menu backend methods (exportCurrentBankToWavs, clearCurrentBank, clearAllBanks, MIDI ch/sync)
     {
         Su200Engine menuEng;
+        menuEng.resetToFactoryDemo();
         menuEng.setMidiChannel(5);
         assert(menuEng.getMidiChannel() == 5);
         menuEng.setMidiSyncExt(true);

@@ -50,46 +50,38 @@ def draw_centered_text(draw, xy, text, font, fill, anchor="mm", spacing=2):
     draw.multiline_text(xy, text, font=font, fill=fill, anchor=anchor, align="center", spacing=spacing)
 
 
-def draw_yamaha_emblem(draw, cx, cy, r, ink):
-    """Draw the iconic Yamaha three-crossed-tuning-forks circular emblem."""
-    # Outer double ring
+def draw_voyager_emblem(draw, cx, cy, r, ink):
+    """Draw a sleek circular Voyager emblem (double ring with futuristic geometric V chevron & horizon bar)."""
+    # Outer ring
     draw.ellipse([cx - r, cy - r, cx + r, cy + r], outline=ink, width=max(3, int(r * 0.08)))
     r_in = int(r * 0.86)
     draw.ellipse([cx - r_in, cy - r_in, cx + r_in, cy + r_in], fill=ink)
-    r_core = int(r * 0.78)
-    draw.ellipse([cx - r_core, cy - r_core, cx + r_core, cy + r_core], fill=(224, 229, 234))
+    silver = (226, 231, 236)
 
-    # Fill dark disc with silver tuning forks
-    draw.ellipse([cx - r_in, cy - r_in, cx + r_in, cy + r_in], fill=ink)
-    silver = (225, 230, 235)
-    for deg in (-90, 30, 150):
-        ang = math.radians(deg)
-        ca, sa = math.cos(ang), math.sin(ang)
-        px, py = -sa, ca  # perpendicular
-        # Handle (tail)
-        t0 = (-0.75 * r_in, 0.0)
-        t1 = (0.12 * r_in, 0.0)
-        p0 = (cx + t0[0] * ca, cy + t0[0] * sa)
-        p1 = (cx + t1[0] * ca, cy + t1[0] * sa)
-        draw.line([p0, p1], fill=silver, width=max(3, int(r * 0.11)))
-        # Two prongs
-        spread = r * 0.14
-        for s in (-1, 1):
-            b = (cx + 0.14 * r_in * ca + s * spread * px, cy + 0.14 * r_in * sa + s * spread * py)
-            tip = (cx + 0.84 * r_in * ca + s * spread * 0.85 * px, cy + 0.84 * r_in * sa + s * spread * 0.85 * py)
-            draw.line([b, tip], fill=silver, width=max(2, int(r * 0.075)))
-        # U-bridge connecting handle to prongs
-        b_l = (cx + 0.14 * r_in * ca - spread * px, cy + 0.14 * r_in * sa - spread * py)
-        b_r = (cx + 0.14 * r_in * ca + spread * px, cy + 0.14 * r_in * sa + spread * py)
-        draw.line([b_l, b_r], fill=silver, width=max(3, int(r * 0.10)))
-    # Center intersection boss
-    cr = int(r * 0.11)
-    draw.ellipse([cx - cr, cy - cr, cx + cr, cy + cr], fill=silver)
+    # Stylized bold geometric 'V' chevron pointing downward-center with inner diamond star
+    w_top = int(r_in * 0.62)
+    y_top = int(cy - r_in * 0.44)
+    y_bot = int(cy + r_in * 0.56)
+    t = max(4, int(r_in * 0.22))
+
+    # Left & right V strokes
+    draw.polygon([
+        (cx - w_top, y_top), (cx - w_top + t, y_top),
+        (cx, y_bot - int(t * 0.45)), (cx + w_top - t, y_top),
+        (cx + w_top, y_top), (cx, y_bot)
+    ], fill=silver)
+
+    # Upper inner navigation star / diamond accent inside the V
+    d = int(r_in * 0.19)
+    sy = int(cy - r_in * 0.26)
+    draw.polygon([
+        (cx, sy - d), (cx + d, sy), (cx, sy + d), (cx - d, sy)
+    ], fill=silver)
 
 
 def draw_condensed_text(img, xy, text, font, fill, scale_x=0.82, anchor="lm"):
-    """Render horizontally condensed text (like Yamaha's signature typography)."""
-    tmp = Image.new("RGBA", (1200, 300), (0, 0, 0, 0))
+    """Render horizontally condensed hardware typography."""
+    tmp = Image.new("RGBA", (1400, 300), (0, 0, 0, 0))
     td = ImageDraw.Draw(tmp)
     td.text((40, 150), text, font=font, fill=fill + (255,), anchor="lm")
     bbox = tmp.getbbox()
@@ -125,7 +117,7 @@ def draw_panel_textures():
     px_base = img.load()
     px_n = noise.load()
     for y in range(TEX_H):
-        # Gentle vertical gradient mimicking real Yamaha silver anodizing
+        # Gentle vertical gradient mimicking brushed silver anodizing
         grad = int((0.5 - y / TEX_H) * 6)
         for x in range(TEX_W):
             d = (px_n[x, y] - 128) + grad
@@ -190,11 +182,11 @@ def draw_panel_textures():
     draw.text((int(0.885 * TEX_W), int(0.029 * TEX_H)), "STANDBY", font=f_io_sm, fill=ink, anchor="lm")
     draw.text((int(0.885 * TEX_W), int(0.044 * TEX_H)), "ON", font=f_io_sm, fill=ink, anchor="lm")
 
-    # --- YAMAHA Emblem + Wordmark ---
+    # --- VOYAGER Emblem + Wordmark ---
     ex, ey = uv(0.112, 0.098)
-    draw_yamaha_emblem(draw, ex, ey, int(0.022 * TEX_W), ink)
-    f_yam = load_font(FONT_BOLD_PATHS, 134)
-    draw_condensed_text(img, uv(0.138, 0.099), "YAMAHA", f_yam, ink, scale_x=0.78, anchor="lm")
+    draw_voyager_emblem(draw, ex, ey, int(0.022 * TEX_W), ink)
+    f_brand = load_font(FONT_BOLD_PATHS, 130)
+    draw_condensed_text(img, uv(0.138, 0.099), "VOYAGER", f_brand, ink, scale_x=0.76, anchor="lm")
 
     # --- EFFECT TYPE Legend Matrix ---
     f_fx_hdr = load_font(FONT_BOLD_ITALIC_PATHS, 27)
@@ -409,7 +401,7 @@ def draw_lcd_bezel_texture():
     draw_centered_text(draw, (sx0 + int(lcd_w * 0.48), (sy0 + y_g1) // 2 + 2), "STD", f_lcd_sm, lcd_dark)
     draw_centered_text(draw, (sx0 + int(lcd_w * 0.87), (sy0 + y_g1) // 2 + 2), "LINE", f_lcd_sm, lcd_dark)
     draw_centered_text(draw, (sx0 + int(lcd_w * 0.18), (y_g1 + y_g2) // 2 + 2), "TRG", f_lcd_sm, lcd_dark)
-    draw_centered_text(draw, (sx0 + int(lcd_w * 0.50), (y_g1 + y_g2) // 2 + 2), "LOOP", f_lcd_sm, lcd_dark)
+    draw_centered_text(draw, (sx0 + int(lcd_w * 0.50), (y_g1 + y_g2) // 2 + 2), "1SHOT", f_lcd_sm, lcd_dark)
     draw_centered_text(draw, (sx0 + int(lcd_w * 0.72), (y_g1 + y_g2) // 2 - 4), "NORMAL", load_font(FONT_BOLD_PATHS, 22), lcd_dark)
     # Arrow under NORMAL
     ay = (y_g1 + y_g2) // 2 + 16
@@ -417,21 +409,22 @@ def draw_lcd_bezel_texture():
     draw.polygon([(sx0 + int(lcd_w * 0.78), ay - 8), (sx0 + int(lcd_w * 0.81), ay), (sx0 + int(lcd_w * 0.78), ay + 8)], fill=lcd_dark)
 
     f_lcd_big = load_font(["/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"], 72)
-    draw.text((sx0 + 28, y_g3 + 12), "LoopTr", font=f_lcd_big, fill=lcd_dark)
-    draw.text((sx0 + 180, y_g3 + 88), "120  A-1", font=f_lcd_big, fill=lcd_dark)
+    draw.text((sx0 + 28, y_g3 + 12), "RK-200", font=f_lcd_big, fill=lcd_dark)
+    draw.text((sx0 + 180, y_g3 + 88), "---  A-1", font=f_lcd_big, fill=lcd_dark)
 
     # SAMPLING UNIT text (muted crimson/rose-silver)
     f_su = load_font(FONT_BOLD_PATHS, 31)
     y_logo = int((sy1 + bh) * 0.50)
     draw.text((sx0 + 6, y_logo + 2), "SAMPLING UNIT", font=f_su, fill=(195, 72, 82), anchor="lm")
 
-    # Iconic stylized outlined futuristic 'SU200' red logo
+    # Iconic stylized outlined futuristic 'RK-200' red logo
     # Drawn cleanly with bold rounded geometric vector strokes!
-    ox = sx0 + 360
+    ox = sx0 + 340
     oy = y_logo - 24
     ch = 48
-    cw = 68
-    gap = 12
+    cw = 58
+    dash_w = 24
+    gap = 11
     red_out = (225, 48, 56)
     red_in = (28, 14, 16)
 
@@ -443,31 +436,38 @@ def draw_lcd_bezel_texture():
             draw.line(pts, fill=red_out, width=11, joint="curve")
             draw.line(pts, fill=red_in, width=4, joint="curve")
 
-    # 'S'
+    # 'R'
     x = ox
     thick_outline_poly([
-        (x + cw, oy + 4), (x + 8, oy + 4), (x + 4, oy + 10),
-        (x + 4, oy + ch // 2 - 2), (x + cw - 4, oy + ch // 2 + 2),
-        (x + cw - 4, oy + ch - 4), (x, oy + ch - 4)
+        (x + 4, oy + ch - 2), (x + 4, oy + 4),
+        (x + cw - 8, oy + 4), (x + cw - 2, oy + 10),
+        (x + cw - 2, oy + ch // 2 - 2), (x + cw - 10, oy + ch // 2 + 2),
+        (x + 6, oy + ch // 2 + 2)
+    ], closed=False)
+    thick_outline_poly([
+        (x + cw // 2 + 2, oy + ch // 2 + 2), (x + cw - 2, oy + ch - 2)
     ], closed=False)
 
-    # 'U'
+    # 'K'
     x += cw + gap
+    thick_outline_poly([(x + 4, oy + 2), (x + 4, oy + ch - 2)], closed=False)
     thick_outline_poly([
-        (x + 4, oy + 2), (x + 4, oy + ch - 6),
-        (x + 12, oy + ch - 2), (x + cw - 12, oy + ch - 2),
-        (x + cw - 4, oy + ch - 6), (x + cw - 4, oy + 2)
+        (x + cw - 2, oy + 4), (x + 12, oy + ch // 2), (x + cw - 2, oy + ch - 4)
     ], closed=False)
+
+    # '-'
+    x += cw + gap
+    thick_outline_poly([(x + 2, oy + ch // 2), (x + dash_w - 2, oy + ch // 2)], closed=False)
 
     # '2'
-    x += cw + gap
+    x += dash_w + gap
     thick_outline_poly([
         (x + 2, oy + 4), (x + cw - 6, oy + 4), (x + cw - 2, oy + 12),
         (x + cw - 2, oy + ch // 2 - 2), (x + 6, oy + ch // 2 + 2),
         (x + 2, oy + ch // 2 + 10), (x + 2, oy + ch - 4), (x + cw, oy + ch - 4)
     ], closed=False)
 
-    # '0'
+    # '0' '0'
     for _ in range(2):
         x += cw + gap
         draw.rounded_rectangle([x + 2, oy + 2, x + cw - 2, oy + ch - 2], radius=14, outline=red_out, width=9)

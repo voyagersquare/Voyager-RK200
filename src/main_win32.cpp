@@ -308,11 +308,11 @@ void updateWindowTitle(HWND hwnd) {
         const auto& st = gApp->asio.getStatus();
         std::swprintf(
             title, 256,
-            L"YAMAHA SU200 — Voyager-RK200  [ASIO: %ls @ %.1f kHz / %ld smp]",
+            L"VOYAGER RK-200  [ASIO: %ls @ %.1f kHz / %ld smp]",
             st.driverName.c_str(), st.sampleRate / 1000.0, st.bufferSize
         );
     } else {
-        std::swprintf(title, 256, L"YAMAHA SU200 — Voyager-RK200  [WASAPI 44.1 kHz]");
+        std::swprintf(title, 256, L"VOYAGER RK-200  [WASAPI 44.1 kHz]");
     }
     SetWindowTextW(hwnd, title);
 }
@@ -376,7 +376,7 @@ void openLoadWavDialog(HWND hwnd, int targetPad) {
     ofn.lpstrFilter = L"WAV Audio Files (*.wav)\0*.wav\0All Files (*.*)\0*.*\0";
     ofn.lpstrFile = fileBuf;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrTitle = L"Yamaha SU200 — Import WAV to Pad";
+    ofn.lpstrTitle = L"Voyager RK-200 — Import WAV to Pad";
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
     if (GetOpenFileNameW(&ofn)) {
         gApp->engine.importWavToPad(targetPad, wideToUtf8(fileBuf), gApp->engine.getDefaultRecGrade());
@@ -384,7 +384,7 @@ void openLoadWavDialog(HWND hwnd, int targetPad) {
 }
 
 void openSaveWavDialog(HWND hwnd, int sourcePad) {
-    wchar_t fileBuf[MAX_PATH] = L"SU200_PAD.wav";
+    wchar_t fileBuf[MAX_PATH] = L"RK200_PAD.wav";
     OPENFILENAMEW ofn = {};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = hwnd;
@@ -392,7 +392,7 @@ void openSaveWavDialog(HWND hwnd, int sourcePad) {
     ofn.lpstrFile = fileBuf;
     ofn.nMaxFile = MAX_PATH;
     ofn.lpstrDefExt = L"wav";
-    ofn.lpstrTitle = L"Yamaha SU200 — Export Pad as WAV";
+    ofn.lpstrTitle = L"Voyager RK-200 — Export Pad as WAV";
     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
     if (GetSaveFileNameW(&ofn)) {
         gApp->engine.exportPadToWav(sourcePad, wideToUtf8(fileBuf));
@@ -400,15 +400,15 @@ void openSaveWavDialog(HWND hwnd, int sourcePad) {
 }
 
 void openSaveProjectAsDialog(HWND hwnd) {
-    wchar_t fileBuf[MAX_PATH] = L"SU200_PROJECT.su2f";
+    wchar_t fileBuf[MAX_PATH] = L"RK200_PROJECT.rk2f";
     OPENFILENAMEW ofn = {};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = hwnd;
-    ofn.lpstrFilter = L"SU200 SmartMedia Bank (*.su2f)\0*.su2f\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFilter = L"Voyager RK-200 Project (*.rk2f)\0*.rk2f\0All Files (*.*)\0*.*\0";
     ofn.lpstrFile = fileBuf;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrDefExt = L"su2f";
-    ofn.lpstrTitle = L"Save SU200 896 KB Project / SmartMedia Bank";
+    ofn.lpstrDefExt = L"rk2f";
+    ofn.lpstrTitle = L"Save Voyager RK-200 Project / Bank";
     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
     if (GetSaveFileNameW(&ofn)) {
         gApp->currentProjectPath = fileBuf;
@@ -429,10 +429,10 @@ void openLoadProjectDialog(HWND hwnd) {
     OPENFILENAMEW ofn = {};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = hwnd;
-    ofn.lpstrFilter = L"SU200 SmartMedia Bank (*.su2f)\0*.su2f\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFilter = L"Voyager RK-200 Project (*.rk2f)\0*.rk2f\0All Files (*.*)\0*.*\0";
     ofn.lpstrFile = fileBuf;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrTitle = L"Open SU200 896 KB Project / SmartMedia Bank";
+    ofn.lpstrTitle = L"Open Voyager RK-200 Project / Bank";
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
     if (GetOpenFileNameW(&ofn)) {
         if (gApp->engine.loadFlashMemory(wideToUtf8(fileBuf))) {
@@ -453,7 +453,7 @@ void openExportBankFolderDialog(HWND hwnd) {
             int n = gApp->engine.exportCurrentBankToWavs(wideToUtf8(path));
             wchar_t msg[256];
             std::swprintf(msg, 256, L"Izvezeno %d WAV datoteka u:\n%ls", n, path);
-            MessageBoxW(hwnd, msg, L"Yamaha SU200 — Export Bank", MB_OK | MB_ICONINFORMATION);
+            MessageBoxW(hwnd, msg, L"Voyager RK-200 — Export Bank", MB_OK | MB_ICONINFORMATION);
         }
         CoTaskMemFree(pidl);
     }
@@ -478,16 +478,16 @@ void rebuildMenuBar(HWND hwnd) {
     // --- FILE MENU ---
     HMENU hFile = CreatePopupMenu();
     AppendMenuW(hFile, MF_STRING, CMD_FILE_NEW,          L"&New Project (Clear All Banks)\tCtrl+N");
-    AppendMenuW(hFile, MF_STRING, CMD_FILE_OPEN,         L"&Open Project / Bank (.su2f)...\tCtrl+O");
-    AppendMenuW(hFile, MF_STRING, CMD_FILE_SAVE,         L"&Save Project / Bank (.su2f)\tCtrl+S");
-    AppendMenuW(hFile, MF_STRING, CMD_FILE_SAVE_AS,      L"Save Project &As (.su2f)...\tCtrl+Shift+S");
+    AppendMenuW(hFile, MF_STRING, CMD_FILE_OPEN,         L"&Open Project / Bank (.rk2f)...\tCtrl+O");
+    AppendMenuW(hFile, MF_STRING, CMD_FILE_SAVE,         L"&Save Project / Bank (.rk2f)\tCtrl+S");
+    AppendMenuW(hFile, MF_STRING, CMD_FILE_SAVE_AS,      L"Save Project &As (.rk2f)...\tCtrl+Shift+S");
     AppendMenuW(hFile, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(hFile, MF_STRING, CMD_FILE_IMPORT_WAV,   L"&Import WAV to Selected Pad...\tCtrl+I");
     AppendMenuW(hFile, MF_STRING, CMD_FILE_EXPORT_WAV,   L"&Export Selected Pad as WAV...\tCtrl+E");
     AppendMenuW(hFile, MF_STRING, CMD_FILE_EXPORT_BANK,  L"Export Current &Bank Pads as WAV...");
     AppendMenuW(hFile, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(hFile, MF_STRING, CMD_FILE_RESTORE_DEMO, L"&Restore Factory Demo Bank");
-    AppendMenuW(hFile, MF_STRING, CMD_FILE_OPEN_FOLDER,  L"Open Application / SmartMedia &Folder");
+    AppendMenuW(hFile, MF_STRING, CMD_FILE_RESTORE_DEMO, L"Load Built-in &Demo Bank");
+    AppendMenuW(hFile, MF_STRING, CMD_FILE_OPEN_FOLDER,  L"Open Data &Folder");
     AppendMenuW(hFile, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(hFile, MF_STRING, CMD_FILE_FLASH_INFO,   L"Flash &Memory Status (896 KB)...");
     AppendMenuW(hFile, MF_SEPARATOR, 0, nullptr);
@@ -577,9 +577,9 @@ void rebuildMenuBar(HWND hwnd) {
     // --- HELP MENU ---
     HMENU hHelp = CreatePopupMenu();
     AppendMenuW(hHelp, MF_STRING, CMD_HELP_SHORTCUTS, L"&Keyboard Shortcuts...");
-    AppendMenuW(hHelp, MF_STRING, CMD_HELP_DSP_GUIDE, L"Yamaha SU200 &DSP & Workflow Guide...");
+    AppendMenuW(hHelp, MF_STRING, CMD_HELP_DSP_GUIDE, L"Voyager RK-200 &DSP & Workflow Guide...");
     AppendMenuW(hHelp, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(hHelp, MF_STRING, CMD_HELP_ABOUT,     L"&About Voyager-RK200...");
+    AppendMenuW(hHelp, MF_STRING, CMD_HELP_ABOUT,     L"&About Voyager RK-200...");
     AppendMenuW(hBar, MF_POPUP, (UINT_PTR)hHelp, L"&Help");
 
     HMENU oldMenu = gApp->hMenuBar;
@@ -631,7 +631,7 @@ void handleMenuCommand(HWND hwnd, UINT cmd) {
             wchar_t msg[384];
             std::swprintf(
                 msg, 384,
-                L"Yamaha SU200 Interna Flash Memorija (896 KB)\n\n"
+                L"Voyager RK-200 Interna Flash Memorija (896 KB)\n\n"
                 L"Iskorišteno: %d KB (%.1f%%)\n"
                 L"Slobodno: %d KB\n\n"
                 L"Preostalo vrijeme snimanja (Mono):\n"
@@ -763,14 +763,14 @@ void handleMenuCommand(HWND hwnd, UINT cmd) {
                 L"  - / + : BPM / -1 NO / +1 YES\n\n"
                 L"File kratice: Ctrl+N (New), Ctrl+O (Open), Ctrl+S (Save),\n"
                 L"Ctrl+I (Import WAV), Ctrl+E (Export WAV)",
-                L"Keyboard Shortcuts — Yamaha SU200",
+                L"Keyboard Shortcuts — Voyager RK-200",
                 MB_OK | MB_ICONINFORMATION
             );
             break;
         case CMD_HELP_DSP_GUIDE:
             MessageBoxW(
                 hwnd,
-                L"Yamaha SU200 DSP Arhitektura:\n\n"
+                L"Voyager RK-200 DSP Arhitektura:\n\n"
                 L"• 4-bit ADPCM & 4 Grade-a: HI (44.1 kHz), STD (22.05 kHz), LONG (11.025 kHz), EXLG (5.5125 kHz)\n"
                 L"• 6 glasova polifonije (mono) / 3 glasa (stereo) / 4 glasa u SCRATCH načinu\n"
                 L"• LOOP REMIX: Dijeli loop na 8/16 dijelova, preslaguje redoslijed (TYPE) i obrće dijelove (VARI)\n"
@@ -780,20 +780,20 @@ void handleMenuCommand(HWND hwnd, UINT cmd) {
                 L"• DELAY: Tempo-sinkronizirani echo (DELAY LEVEL / TIME) s tape-glide efektom\n"
                 L"• FILTER: 24 dB/oct ZDF rezonantni low-pass ladder filter (RESONANCE / CUTOFF)\n"
                 L"• RIBBON CONTROLLER: Vinil SCRATCH, TIME stretch ili modulacija aktivnog efekta!",
-                L"Yamaha SU200 DSP Guide",
+                L"Voyager RK-200 DSP Guide",
                 MB_OK | MB_ICONINFORMATION
             );
             break;
         case CMD_HELP_ABOUT:
             MessageBoxW(
                 hwnd,
-                L"Voyager-RK200 — Yamaha SU200 Sampling Unit Emulator\n"
-                L"Version 2.0 (Windows 11 Standalone x64)\n\n"
+                L"Voyager RK-200 — Standalone Sampling Unit\n"
+                L"Version 2.2 (Windows 11 Standalone x64)\n\n"
                 L"• Blender 4.0 Cycles 3D fotorealistično sučelje\n"
                 L"• Native Steinberg ASIO 2.x + WASAPI Low-Latency Audio\n"
                 L"• Native WinMM MIDI In (24 bijele tipke C1..E4 + MIDI Clock)\n"
-                L"• 896 KB neproširiva Flash memorija (4-bit ADPCM)",
-                L"About Voyager-RK200",
+                L"• 896 KB interna Flash memorija (4-bit ADPCM)",
+                L"About Voyager RK-200",
                 MB_OK | MB_ICONINFORMATION
             );
             break;
@@ -1168,7 +1168,6 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_DESTROY:
             KillTimer(hwnd, TIMER_UI_REFRESH);
             if (gApp) {
-                gApp->engine.saveFlashMemory(gApp->flashFilePath);
                 gApp->midi.close();
                 gApp->asio.close();
                 gApp->wasapi.stop();
@@ -1208,9 +1207,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
     // Discover installed 64-bit Windows ASIO drivers
     app.asioDrivers = AsioAudioEngine::enumerateDrivers();
 
-    // Load saved non-volatile 896 KB Flash memory from %LOCALAPPDATA%\Voyager-RK200\su200_flash.su2f
-    app.flashFilePath = wideToUtf8(getAppDataDirectory() + L"\\su200_flash.su2f");
-    app.engine.loadFlashMemory(app.flashFilePath);
+    // Engine starts completely clean and empty (0 samples, ONE SHOT/LOOP OFF, LCD: RK-200 / READY)
 
     // Connect JOB -> SAVE / LOAD buttons asynchronously to native Windows file dialogs
     app.engine.onRequestSaveDialog = [&](int padIdx) {
@@ -1235,7 +1232,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
     wc.hIcon         = LoadIconW(hInst, MAKEINTRESOURCEW(IDI_APP_ICON));
     wc.hIconSm       = LoadIconW(hInst, MAKEINTRESOURCEW(IDI_APP_ICON));
     wc.hCursor       = LoadCursorW(nullptr, IDC_ARROW);
-    wc.lpszClassName = L"YamahaSU200_VoyagerRK200";
+    wc.lpszClassName = L"VoyagerRK200_SamplingUnit";
     RegisterClassExW(&wc);
 
     int initW = 1080;
@@ -1246,7 +1243,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
 
     app.hwnd = CreateWindowExW(
         0, wc.lpszClassName,
-        L"YAMAHA SU200 — Voyager-RK200",
+        L"VOYAGER RK-200",
         style,
         CW_USEDEFAULT, CW_USEDEFAULT,
         wr.right - wr.left, wr.bottom - wr.top,

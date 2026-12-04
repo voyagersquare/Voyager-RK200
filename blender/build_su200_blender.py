@@ -781,7 +781,8 @@ def main():
     set_all_controls_pressed(ctrl_objects, False)
 
     # 4. Render 64-frame 3D rotating knob sprite sheet
-    render_knob_sprite_sheet()
+    if not os.environ.get("SKIP_KNOBS"):
+        render_knob_sprite_sheet()
     print("ALL BLENDER 3D ASSETS COMPLETE!")
 
 

@@ -46,7 +46,8 @@ def main():
     grade_image(os.path.join(assets, "ui_base.png"),    gamma=0.68, black_clip=5, white_clip=214)
     grade_image(os.path.join(assets, "ui_lit.png"),     gamma=0.68, black_clip=5, white_clip=214)
     grade_image(os.path.join(assets, "ui_pressed.png"), gamma=0.68, black_clip=5, white_clip=214)
-    grade_image(os.path.join(assets, "knob_strip.png"), gamma=0.76, black_clip=4, white_clip=230)
+    if not os.environ.get("SKIP_KNOBS"):
+        grade_image(os.path.join(assets, "knob_strip.png"), gamma=0.76, black_clip=4, white_clip=230)
     grade_image(os.path.join(renders, "su200_3d_beauty.png"), gamma=0.72, black_clip=6, white_clip=224)
 
     # Refresh Windows 11 .ico from graded beauty shot
