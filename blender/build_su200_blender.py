@@ -53,9 +53,9 @@ def setup_render(samples=36, res_x=UI_RENDER_W, res_y=UI_RENDER_H, transparent=F
     scene.cycles.device = 'CPU'
     scene.cycles.samples = samples
     scene.cycles.use_adaptive_sampling = True
-    scene.cycles.adaptive_threshold = 0.025
+    scene.cycles.adaptive_threshold = 0.02
     scene.cycles.use_denoising = False
-    scene.cycles.max_bounces = 3
+    scene.cycles.max_bounces = 4
     scene.cycles.diffuse_bounces = 2
     scene.cycles.glossy_bounces = 2
     scene.cycles.transmission_bounces = 0
@@ -66,11 +66,16 @@ def setup_render(samples=36, res_x=UI_RENDER_W, res_y=UI_RENDER_H, transparent=F
     scene.render.image_settings.file_format = 'PNG'
     scene.render.image_settings.color_mode = 'RGBA' if transparent else 'RGB'
     try:
-        scene.view_settings.view_transform = 'Standard'
-        scene.view_settings.look = 'None'
-        scene.view_settings.exposure = 0.05
+        scene.view_settings.view_transform = 'AgX'
+        scene.view_settings.look = 'AgX - Medium High Contrast'
+        scene.view_settings.exposure = 1.05
     except Exception:
-        pass
+        try:
+            scene.view_settings.view_transform = 'Filmic'
+            scene.view_settings.look = 'Medium High Contrast'
+            scene.view_settings.exposure = 0.95
+        except Exception:
+            pass
 
 
 def load_image_cached(path, colorspace='sRGB'):
@@ -104,7 +109,6 @@ def make_rounded_box(name, sx, sy, sz, radius=0.002, bevel_top=0.0008, segments=
     mesh = bpy.data.meshes.new(name)
     bm = bmesh.new()
 
-    # Build 2D rounded rectangle profile
     r = min(radius, sx * 0.45, sy * 0.45)
     hw, hd = sx * 0.5, sy * 0.5
     pts = []
@@ -136,9 +140,9 @@ def make_rounded_box(name, sx, sy, sz, radius=0.002, bevel_top=0.0008, segments=
         bmesh.ops.bevel(
             bm,
             geom=top_edges,
-            offset=min(bevel_top, sz * 0.4),
-            segments=3,
-            profile=0.55,
+            offset=min(bevel_top, sz * 0.45),
+            segments=4,
+            profile=0.58,
             affect='EDGES',
             clamp_overlap=True,
         )
@@ -153,7 +157,52 @@ def make_rounded_box(name, sx, sy, sz, radius=0.002, bevel_top=0.0008, segments=
     return obj
 
 
+def make_extruded_polygon_uv(name, uv_pts, sz, bevel_top=0.0012):
+    """Build a single seamless 3D stepped deck polygon from normalized (u, v) perimeter points (CCW in XY)."""
+    mesh = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+
+    xy_pts = []
+    for u, v in uv_pts:
+        x_mm, y_mm = uv_to_mm(u, v)
+        xy_pts.append((x_mm * MM, y_mm * MM))
+
+    bot_verts = [bm.verts.new((px, py, 0.0)) for (px, py) in xy_pts]
+    top_verts = [bm.verts.new((px, py, sz)) for (px, py) in xy_pts]
+
+    n = len(xy_pts)
+    bm.faces.new(list(reversed(bot_verts)))
+    bm.faces.new(top_verts)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new([bot_verts[i], bot_verts[j], top_verts[j], top_verts[i]])
+
+    bm.normal_update()
+    if bevel_top > 0.0:
+        top_edges = [e for e in bm.edges if all(abs(v.co.z - sz) < 1e-6 for v in e.verts)]
+        bmesh.ops.bevel(
+            bm,
+            geom=top_edges,
+            offset=min(bevel_top, sz * 0.44),
+            segments=4,
+            profile=0.58,
+            affect='EDGES',
+            clamp_overlap=True,
+        )
+
+    bm.to_mesh(mesh)
+    bm.free()
+    for p in mesh.polygons:
+        p.use_smooth = True
+
+    assign_planar_uv_top(mesh, 0.0, 0.0, 1.0, 1.0, -W * 0.5, W * 0.5, -D * 0.5, D * 0.5)
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    return obj
+
+
 def make_chassis_material():
+    """Bright gleaming brushed anodized silver aluminum with fine micro-flake bump & crisp highlights."""
     mat = bpy.data.materials.new("SU200_SilverChassis")
     mat.use_nodes = True
     nt = mat.node_tree
@@ -169,29 +218,44 @@ def make_chassis_material():
     map_r = nt.nodes.new("ShaderNodeMapRange")
     map_r.inputs['From Min'].default_value = 0.0
     map_r.inputs['From Max'].default_value = 1.0
-    map_r.inputs['To Min'].default_value = 0.24
-    map_r.inputs['To Max'].default_value = 0.56
+    map_r.inputs['To Min'].default_value = 0.22
+    map_r.inputs['To Max'].default_value = 0.44
 
-    set_bsdf(bsdf, "Metallic", 0.16)
-    set_bsdf(bsdf, "Specular IOR Level", 0.35)
-    set_bsdf(bsdf, "Coat Weight", 0.04)
-    set_bsdf(bsdf, "Coat Roughness", 0.35)
+    # Fine metallic sandblasted/anodized micro-grain bump for authentic gleaming aluminum highlights
+    tex_coord = nt.nodes.new("ShaderNodeTexCoord")
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs['Scale'].default_value = 1500.0
+    noise.inputs['Detail'].default_value = 6.0
+    noise.inputs['Roughness'].default_value = 0.62
+    bump = nt.nodes.new("ShaderNodeBump")
+    bump.inputs['Strength'].default_value = 0.025
+    bump.inputs['Distance'].default_value = 0.0004
+
+    set_bsdf(bsdf, "Metallic", 0.36)
+    set_bsdf(bsdf, "Specular IOR Level", 0.62)
+    set_bsdf(bsdf, "Coat Weight", 0.25)
+    set_bsdf(bsdf, "Coat Roughness", 0.14)
 
     nt.links.new(tex_col.outputs["Color"], bsdf.inputs["Base Color"])
     nt.links.new(tex_rgh.outputs["Color"], map_r.inputs["Value"])
     nt.links.new(map_r.outputs["Result"], bsdf.inputs["Roughness"])
+    nt.links.new(tex_coord.outputs["Object"], noise.inputs["Vector"])
+    nt.links.new(noise.outputs["Fac"], bump.inputs["Height"])
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
     return mat
 
 
-def make_silver_trim_material(name="SU200_SilverTrim", color=(0.64, 0.67, 0.71, 1.0), rough=0.38, metallic=0.22):
+def make_silver_trim_material(name="SU200_SilverTrim", color=(0.82, 0.85, 0.89, 1.0), rough=0.22, metallic=0.45):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     bsdf = mat.node_tree.nodes.get("Principled BSDF")
     set_bsdf(bsdf, "Base Color", color)
     set_bsdf(bsdf, "Metallic", metallic)
     set_bsdf(bsdf, "Roughness", rough)
-    set_bsdf(bsdf, "Coat Weight", 0.05)
+    set_bsdf(bsdf, "Specular IOR Level", 0.65)
+    set_bsdf(bsdf, "Coat Weight", 0.26)
+    set_bsdf(bsdf, "Coat Roughness", 0.12)
     return mat
 
 
@@ -199,8 +263,9 @@ def make_dark_recess_material():
     mat = bpy.data.materials.new("SU200_DarkRecess")
     mat.use_nodes = True
     bsdf = mat.node_tree.nodes.get("Principled BSDF")
-    set_bsdf(bsdf, "Base Color", (0.025, 0.028, 0.033, 1.0))
-    set_bsdf(bsdf, "Roughness", 0.60)
+    set_bsdf(bsdf, "Base Color", (0.012, 0.014, 0.018, 1.0))
+    set_bsdf(bsdf, "Roughness", 0.55)
+    set_bsdf(bsdf, "Specular IOR Level", 0.25)
     return mat
 
 
@@ -208,12 +273,12 @@ def make_ribbon_material():
     mat = bpy.data.materials.new("SU200_RibbonStrip")
     mat.use_nodes = True
     bsdf = mat.node_tree.nodes.get("Principled BSDF")
-    set_bsdf(bsdf, "Base Color", (0.045, 0.052, 0.062, 1.0))
-    set_bsdf(bsdf, "Metallic", 0.05)
-    set_bsdf(bsdf, "Roughness", 0.36)
-    set_bsdf(bsdf, "Specular IOR Level", 0.30)
-    set_bsdf(bsdf, "Coat Weight", 0.12)
-    set_bsdf(bsdf, "Coat Roughness", 0.28)
+    set_bsdf(bsdf, "Base Color", (0.025, 0.030, 0.038, 1.0))
+    set_bsdf(bsdf, "Metallic", 0.15)
+    set_bsdf(bsdf, "Roughness", 0.26)
+    set_bsdf(bsdf, "Specular IOR Level", 0.50)
+    set_bsdf(bsdf, "Coat Weight", 0.35)
+    set_bsdf(bsdf, "Coat Roughness", 0.18)
     return mat
 
 
@@ -227,11 +292,11 @@ def make_lcd_bezel_material():
     tex = nt.nodes.new("ShaderNodeTexImage")
     tex.image = load_image_cached(os.path.join(TEX_DIR, "lcd_bezel.png"), 'sRGB')
 
-    set_bsdf(bsdf, "Roughness", 0.30)
-    set_bsdf(bsdf, "Metallic", 0.0)
-    set_bsdf(bsdf, "Specular IOR Level", 0.25)
-    set_bsdf(bsdf, "Coat Weight", 0.10)
-    set_bsdf(bsdf, "Coat Roughness", 0.22)
+    set_bsdf(bsdf, "Roughness", 0.16)
+    set_bsdf(bsdf, "Metallic", 0.02)
+    set_bsdf(bsdf, "Specular IOR Level", 0.55)
+    set_bsdf(bsdf, "Coat Weight", 0.45)
+    set_bsdf(bsdf, "Coat Roughness", 0.08)
 
     nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
@@ -239,8 +304,9 @@ def make_lcd_bezel_material():
 
 
 def make_cap_material(ctrl):
-    """Create a tactile backlit silicone/plastic material for a button or pad,
-    with an easily toggled emission node for lit/unlit Cycles passes."""
+    """Create a chunky tactile backlit silicone/plastic material with a realistic radial
+    internal LED hotspot (hot glowing tangerine-orange center fading to deep saturated orange
+    edges matching the real hardware photo!) while keeping printed black legends razor-sharp."""
     mat = bpy.data.materials.new(f"Mat_{ctrl.id}")
     mat.use_nodes = True
     nt = mat.node_tree
@@ -251,68 +317,115 @@ def make_cap_material(ctrl):
     tex = nt.nodes.new("ShaderNodeTexImage")
     tex.image = load_image_cached(os.path.join(CAP_DIR, f"{ctrl.id}.png"), 'sRGB')
 
-    # Emission color multiplies the cap texture by the LED glow tint so black printed legends stay crisp & dark!
+    # Procedural radial internal LED hotspot (bright hot orange-amber core inside translucent silicone!)
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    mapping = nt.nodes.new("ShaderNodeMapping")
+    cy_led = 0.34 if ctrl.kind in ("pad", "audio_in") else 0.50
+    mapping.inputs['Location'].default_value = (-1.0, -cy_led * 2.0, 0.0)
+    mapping.inputs['Scale'].default_value = (2.0, 2.0, 1.0)
+    grad = nt.nodes.new("ShaderNodeTexGradient")
+    grad.gradient_type = 'QUADRATIC_SPHERE'
+
+    # Saturated tangerine-orange edges + luminous warm amber-orange center (no washed-out white!)
+    lr, lg, lb = ctrl.lit_color
+    edge_col = (lr * 0.88, lg * 0.38, lb * 0.20, 1.0)
+    core_col = (min(1.0, lr * 1.05), min(1.0, lg * 1.15 + 0.05), min(1.0, lb * 1.10 + 0.02), 1.0)
+
+    mix_rad = nt.nodes.new("ShaderNodeMix")
+    mix_rad.data_type = 'RGBA'
+    mix_rad.blend_type = 'MIX'
+    mix_rad.inputs['A'].default_value = edge_col
+    mix_rad.inputs['B'].default_value = core_col
+
+    # Multiply by cap texture so dark printed numerals/labels stay crisp black!
     mix_em = nt.nodes.new("ShaderNodeMix")
     mix_em.data_type = 'RGBA'
     mix_em.blend_type = 'MULTIPLY'
     mix_em.inputs['Factor'].default_value = 1.0
-    mix_em.inputs['B'].default_value = (ctrl.lit_color[0], ctrl.lit_color[1], ctrl.lit_color[2], 1.0)
     mix_em.name = "LED_Tint"
 
+    is_dark = ctrl.kind in ("btn_dark", "btn_pill_dk")
     is_rubber = ctrl.kind in ("pad", "audio_in", "btn_fx", "btn_bank", "btn_scratch", "btn_resmpl", "btn_red")
-    set_bsdf(bsdf, "Roughness", 0.42 if is_rubber else 0.36)
+    if is_dark:
+        set_bsdf(bsdf, "Roughness", 0.18)
+        set_bsdf(bsdf, "Specular IOR Level", 0.65)
+        set_bsdf(bsdf, "Coat Weight", 0.65)
+        set_bsdf(bsdf, "Coat Roughness", 0.08)
+    elif is_rubber:
+        set_bsdf(bsdf, "Roughness", 0.30)
+        set_bsdf(bsdf, "Specular IOR Level", 0.55)
+        set_bsdf(bsdf, "Coat Weight", 0.38)
+        set_bsdf(bsdf, "Coat Roughness", 0.14)
+    else:
+        set_bsdf(bsdf, "Roughness", 0.24)
+        set_bsdf(bsdf, "Specular IOR Level", 0.58)
+        set_bsdf(bsdf, "Coat Weight", 0.45)
+        set_bsdf(bsdf, "Coat Roughness", 0.10)
     set_bsdf(bsdf, "Metallic", 0.0)
-    set_bsdf(bsdf, "Specular IOR Level", 0.32)
-    set_bsdf(bsdf, "Coat Weight", 0.05)
     set_bsdf(bsdf, "Emission Strength", 0.0)
 
+    nt.links.new(tc.outputs["UV"], mapping.inputs["Vector"])
+    nt.links.new(mapping.outputs["Vector"], grad.inputs["Vector"])
+    nt.links.new(grad.outputs["Fac"], mix_rad.inputs["Factor"])
     nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
     nt.links.new(tex.outputs["Color"], mix_em.inputs["A"])
+    nt.links.new(mix_rad.outputs["Result"], mix_em.inputs["B"])
     if "Emission Color" in bsdf.inputs:
         nt.links.new(mix_em.outputs["Result"], bsdf.inputs["Emission Color"])
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
     return mat
 
 
+UPPER_STEP_MM = 2.8  # Raised stepped upper deck height (casts bold 3D shadow across middle ledge & Effects Bay!)
+
+
 def build_chassis():
-    """Build the 3D molded Yamaha SU200 silver chassis with sculpted recesses & details."""
+    """Build the sculpted 3D brushed-silver Voyager RK-200 chassis with a SINGLE SEAMLESS
+    stepped upper deck (U-notched around the sunken Effects Bay), deep beveled recesses,
+    and crisp metallic ribs."""
     chassis_mat = make_chassis_material()
-    trim_mat = make_silver_trim_material("SU200_SilverTrim", (0.76, 0.79, 0.82, 1.0), rough=0.30, metallic=0.34)
-    groove_mat = make_silver_trim_material("SU200_Groove", (0.60, 0.63, 0.67, 1.0), rough=0.40, metallic=0.28)
+    trim_mat = make_silver_trim_material("SU200_SilverTrim", (0.82, 0.85, 0.89, 1.0), rough=0.22, metallic=0.45)
+    groove_mat = make_silver_trim_material("SU200_Groove", (0.56, 0.60, 0.65, 1.0), rough=0.30, metallic=0.40)
     dark_mat = make_dark_recess_material()
 
-    # Main chassis body (Z: 0 .. H)
-    body = make_rounded_box("SU200_Chassis", W, D, H, radius=4.8 * MM, bevel_top=1.6 * MM, segments=6)
+    # 1. Main lower chassis deck body (Z: 0 .. H) with chunky chamfered perimeter rim
+    body = make_rounded_box("SU200_Chassis", W, D, H, radius=5.2 * MM, bevel_top=2.6 * MM, segments=6)
     assign_planar_uv_top(body.data, 0.0, 0.0, 1.0, 1.0, -W * 0.5, W * 0.5, -D * 0.5, D * 0.5)
     body.data.materials.append(chassis_mat)
+
+    # 2. SINGLE SEAMLESS Stepped Upper Deck (+2.8 mm higher, U-notched around the Effects Bay — ZERO seams!)
+    H_UP = H + UPPER_STEP_MM * MM
+    # Counter-clockwise perimeter in XY (note: smaller v = larger +Y!)
+    upper_poly_uv = [
+        (0.010, 0.506),  # bottom-left of upper step
+        (0.461, 0.506),  # left side of Effects Bay cutout
+        (0.461, 0.442),  # top-left corner of Effects Bay cutout
+        (0.785, 0.442),  # top-right corner of Effects Bay cutout
+        (0.785, 0.506),  # right side of Effects Bay cutout
+        (0.990, 0.506),  # bottom-right of upper step
+        (0.990, 0.008),  # top-right of upper deck
+        (0.010, 0.008),  # top-left of upper deck
+    ]
+    upper_deck = make_extruded_polygon_uv("UpperDeck_Seamless", upper_poly_uv, UPPER_STEP_MM * MM, bevel_top=1.35 * MM)
+    upper_deck.location = (0.0, 0.0, H - 0.1 * MM)
+    upper_deck.data.materials.append(chassis_mat)
 
     # Lower-side dark rubber base rim (visible in 3/4 view)
     base_rim = make_rounded_box("SU200_BaseRim", W * 0.985, D * 0.985, 6.0 * MM, radius=4.5 * MM, bevel_top=0.5 * MM, segments=5)
     base_rim.location = (0.0, 0.0, -4.5 * MM)
     base_rim.data.materials.append(dark_mat)
 
-    # Sculpted horizontal seam groove across left (u=0.005..0.460) and right (u=0.785..0.995) at v=0.506
-    for name, u0, u1 in [("Seam_Left", 0.006, 0.459), ("Seam_Right", 0.786, 0.994)]:
-        x0, y0 = uv_to_mm(u0, 0.500)
-        x1, y1 = uv_to_mm(u1, 0.520)
-        sx = abs(x1 - x0) * MM
-        sy = abs(y1 - y0) * MM
-        seam = make_rounded_box(name, sx, sy, 0.8 * MM, radius=0.4 * MM, bevel_top=0.3 * MM, segments=2)
-        seam.location = ((x0 + x1) * 0.5 * MM, (y0 + y1) * 0.5 * MM, H - 0.35 * MM)
-        seam.data.materials.append(groove_mat)
-
-    # 3 Molded vertical decorative ribs on left deck (u=0.178, 0.255, 0.330; v=0.476..0.544)
+    # 3 Bold sculpted vertical metallic ribs spanning the stepped ledge on left deck
     for idx, ru in enumerate((0.178, 0.255, 0.330)):
-        rx, ry0 = uv_to_mm(ru, 0.476)
-        _, ry1 = uv_to_mm(ru, 0.544)
-        rib = make_rounded_box(f"DeckRib_{idx}", 1.5 * MM, abs(ry0 - ry1) * MM, 1.3 * MM, radius=0.6 * MM, bevel_top=0.45 * MM, segments=3)
+        rx, ry0 = uv_to_mm(ru, 0.468)
+        _, ry1 = uv_to_mm(ru, 0.542)
+        rib = make_rounded_box(f"DeckRib_{idx}", 2.6 * MM, abs(ry0 - ry1) * MM, 4.2 * MM, radius=0.9 * MM, bevel_top=0.85 * MM, segments=4)
         rib.location = (rx * MM, (ry0 + ry1) * 0.5 * MM, H - 0.1 * MM)
         rib.data.materials.append(trim_mat)
 
-    # Recessed Center Effects Bay outer sculpted frame (u=0.461..0.785, v=0.440..0.598)
-    # Build 4 raised perimeter bezel rails around the stippled bay so the UV panel texture shines inside cleanly!
+    # Deep Sculpted Center Effects Bay beveled perimeter frame (u=0.461..0.785, v=0.442..0.596)
     bay_u0, bay_v0, bay_u1, bay_v1 = 0.461, 0.442, 0.785, 0.596
-    rail_t = 1.6 * MM
+    rail_t = 2.2 * MM
     bx0, by_top = uv_to_mm(bay_u0, bay_v0)
     bx1, by_bot = uv_to_mm(bay_u1, bay_v1)
     bw_m = (bx1 - bx0) * MM
@@ -320,69 +433,106 @@ def build_chassis():
     bcx = (bx0 + bx1) * 0.5 * MM
     bcy = (by_top + by_bot) * 0.5 * MM
 
-    for rname, rx, ry, rsx, rsy in [
-        ("BayRail_Top",   bcx, by_top * MM, bw_m, rail_t),
-        ("BayRail_Bot",   bcx, by_bot * MM, bw_m, rail_t),
-        ("BayRail_Left",  bx0 * MM, bcy, rail_t, bh_m),
-        ("BayRail_Right", bx1 * MM, bcy, rail_t, bh_m),
+    for rname, rx, ry, rsx, rsy, rh in [
+        ("BayRail_Bot",   bcx, by_bot * MM, bw_m, rail_t, 1.8 * MM),
+        ("BayRail_Left",  bx0 * MM, bcy, rail_t, bh_m, 2.2 * MM),
+        ("BayRail_Right", bx1 * MM, bcy, rail_t, bh_m, 2.2 * MM),
     ]:
-        rail = make_rounded_box(rname, rsx, rsy, 1.1 * MM, radius=0.5 * MM, bevel_top=0.4 * MM, segments=2)
-        rail.location = (rx, ry, H - 0.15 * MM)
-        rail.data.materials.append(groove_mat)
+        rail = make_rounded_box(rname, rsx, rsy, rh, radius=0.7 * MM, bevel_top=0.65 * MM, segments=3)
+        rail.location = (rx, ry, H - 0.1 * MM)
+        rail.data.materials.append(trim_mat)
 
-    # Two sculpted shoulder tabs above the effects bay (under Knobs 1 and 2)
+    # Two sculpted vertical step notches above the Effects Bay (under Knobs 1 and 2, matching photo!)
     for idx, tu in enumerate((0.623, 0.733)):
-        tx, ty = uv_to_mm(tu, 0.422)
-        tab = make_rounded_box(f"BayTab_{idx}", 14.0 * MM, 8.0 * MM, 0.9 * MM, radius=1.5 * MM, bevel_top=0.35 * MM, segments=3)
+        tx, ty = uv_to_mm(tu, 0.432)
+        tab = make_rounded_box(f"BayTab_{idx}", 14.5 * MM, 9.0 * MM, 2.6 * MM, radius=1.6 * MM, bevel_top=0.8 * MM, segments=4)
         tab.location = (tx * MM, ty * MM, H - 0.1 * MM)
         tab.data.materials.append(groove_mat)
 
-    # Tall sculpted recess well around DELETE / EXTRACT
+    # Deep sculpted recess well around DELETE / EXTRACT (4 crisp beveled walls around sunken cavity)
     dx, dy = uv_to_mm(0.698, 0.728)
-    dwell = make_rounded_box("DeleteWell_Frame", 18.5 * MM, 23.0 * MM, 0.7 * MM, radius=1.6 * MM, bevel_top=0.3 * MM, segments=3)
-    dwell.location = (dx * MM, dy * MM, H - 0.15 * MM)
-    dwell.data.materials.append(groove_mat)
+    dw_w, dw_h, dw_t = 19.6 * MM, 24.4 * MM, 1.8 * MM
+    for wname, wx, wy, wsx, wsy in [
+        ("DelWell_T", dx * MM, dy * MM + dw_h * 0.5, dw_w, dw_t),
+        ("DelWell_B", dx * MM, dy * MM - dw_h * 0.5, dw_w, dw_t),
+        ("DelWell_L", dx * MM - dw_w * 0.5, dy * MM, dw_t, dw_h),
+        ("DelWell_R", dx * MM + dw_w * 0.5, dy * MM, dw_t, dw_h),
+    ]:
+        wobj = make_rounded_box(wname, wsx, wsy, 1.8 * MM, radius=0.5 * MM, bevel_top=0.5 * MM, segments=3)
+        wobj.location = (wx, wy, H - 0.1 * MM)
+        wobj.data.materials.append(trim_mat)
 
-    # Sculpted crescent depression pad under SCRATCH
+    # Sculpted crescent depression rim around SCRATCH
     sx, sy = uv_to_mm(0.884, 0.594)
-    scup = make_rounded_box("ScratchCup", 22.0 * MM, 17.0 * MM, 0.6 * MM, radius=4.5 * MM, bevel_top=0.25 * MM, segments=4)
-    scup.location = (sx * MM, sy * MM, H - 0.18 * MM)
+    scup = make_rounded_box("ScratchCup", 22.8 * MM, 17.8 * MM, 1.2 * MM, radius=4.8 * MM, bevel_top=0.55 * MM, segments=4)
+    scup.location = (sx * MM, sy * MM, H - 0.15 * MM)
     scup.data.materials.append(groove_mat)
 
-    # --- LCD Bezel ---
+    # --- Deep Recessed LCD Bezel on Upper Stepped Deck ---
     lu0, lv0, lu1, lv1 = LCD_BEZEL
     lx0, ly_top = uv_to_mm(lu0, lv0)
     lx1, ly_bot = uv_to_mm(lu1, lv1)
     lw = (lx1 - lx0) * MM
     lh = (ly_top - ly_bot) * MM
-    lcd_bezel = make_rounded_box("SU200_LCDBezel", lw, lh, 1.4 * MM, radius=2.4 * MM, bevel_top=0.6 * MM, segments=5)
-    lcd_bezel.location = ((lx0 + lx1) * 0.5 * MM, (ly_top + ly_bot) * 0.5 * MM, H - 0.25 * MM)
+    lcx = (lx0 + lx1) * 0.5 * MM
+    lcy = (ly_top + ly_bot) * 0.5 * MM
+
+    # Raised beveled outer metallic bezel lip around LCD cavity (casts real deep shadow onto glossy LCD!)
+    lip_t = 2.4 * MM
+    for lname, lx, ly, lsx, lsy in [
+        ("LCDLip_T", lcx, ly_top * MM + lip_t * 0.35, lw + lip_t * 1.4, lip_t),
+        ("LCDLip_B", lcx, ly_bot * MM - lip_t * 0.35, lw + lip_t * 1.4, lip_t),
+        ("LCDLip_L", lx0 * MM - lip_t * 0.35, lcy, lip_t, lh + lip_t * 1.4),
+        ("LCDLip_R", lx1 * MM + lip_t * 0.35, lcy, lip_t, lh + lip_t * 1.4),
+    ]:
+        lip = make_rounded_box(lname, lsx, lsy, 2.8 * MM, radius=0.8 * MM, bevel_top=0.85 * MM, segments=3)
+        lip.location = (lx, ly, H_UP - 0.3 * MM)
+        lip.data.materials.append(trim_mat)
+
+    lcd_bezel = make_rounded_box("SU200_LCDBezel", lw, lh, 1.2 * MM, radius=2.2 * MM, bevel_top=0.45 * MM, segments=5)
+    lcd_bezel.location = (lcx, lcy, H_UP - 0.2 * MM)
     assign_planar_uv_top(lcd_bezel.data, 0.0, 0.0, 1.0, 1.0, -lw * 0.5, lw * 0.5, -lh * 0.5, lh * 0.5)
     lcd_bezel.data.materials.append(make_lcd_bezel_material())
 
-    # --- Ribbon Controller Trough + Touch Strip ---
+    # --- Deep Recessed Ribbon Controller Channel on Upper Stepped Deck ---
     tu0, tv0, tu1, tv1 = RIBBON_TROUGH
     tx0, ty_top = uv_to_mm(tu0, tv0)
     tx1, ty_bot = uv_to_mm(tu1, tv1)
-    trough = make_rounded_box("Ribbon_Trough", (tx1 - tx0) * MM, (ty_top - ty_bot) * MM, 1.0 * MM, radius=2.6 * MM, bevel_top=0.45 * MM, segments=4)
-    trough.location = ((tx0 + tx1) * 0.5 * MM, (ty_top + ty_bot) * 0.5 * MM, H - 0.2 * MM)
-    trough.data.materials.append(groove_mat)
+    tw_m = (tx1 - tx0) * MM
+    th_m = (ty_top - ty_bot) * MM
+    tcx = (tx0 + tx1) * 0.5 * MM
+    tcy = (ty_top + ty_bot) * 0.5 * MM
+
+    trough_floor = make_rounded_box("Ribbon_TroughFloor", tw_m, th_m, 0.5 * MM, radius=2.4 * MM, bevel_top=0.2 * MM, segments=4)
+    trough_floor.location = (tcx, tcy, H_UP - 0.2 * MM)
+    trough_floor.data.materials.append(dark_mat)
+
+    rw_t = 2.6 * MM
+    for rwname, rwx, rwy, rwsx, rwsy in [
+        ("RibWall_T", tcx, ty_top * MM + rw_t * 0.2, tw_m + rw_t * 0.6, rw_t),
+        ("RibWall_B", tcx, ty_bot * MM - rw_t * 0.2, tw_m + rw_t * 0.6, rw_t),
+        ("RibWall_L", tx0 * MM - rw_t * 0.2, tcy, rw_t, th_m + rw_t * 0.6),
+        ("RibWall_R", tx1 * MM + rw_t * 0.2, tcy, rw_t, th_m + rw_t * 0.6),
+    ]:
+        rwall = make_rounded_box(rwname, rwsx, rwsy, 3.4 * MM, radius=0.8 * MM, bevel_top=1.0 * MM, segments=4)
+        rwall.location = (rwx, rwy, H_UP - 0.2 * MM)
+        rwall.data.materials.append(trim_mat)
 
     ru0, rv0, ru1, rv1 = RIBBON_STRIP
     rx0, ry_top = uv_to_mm(ru0, rv0)
     rx1, ry_bot = uv_to_mm(ru1, rv1)
-    ribbon = make_rounded_box("Ribbon_Strip", (rx1 - rx0) * MM, (ry_top - ry_bot) * MM, 1.8 * MM, radius=1.8 * MM, bevel_top=0.55 * MM, segments=4)
-    ribbon.location = ((rx0 + rx1) * 0.5 * MM, (ry_top + ry_bot) * 0.5 * MM, H - 0.1 * MM)
+    ribbon = make_rounded_box("Ribbon_Strip", (rx1 - rx0) * MM, (ry_top - ry_bot) * MM, 1.3 * MM, radius=1.6 * MM, bevel_top=0.45 * MM, segments=4)
+    ribbon.location = ((rx0 + rx1) * 0.5 * MM, (ry_top + ry_bot) * 0.5 * MM, H_UP - 0.1 * MM)
     ribbon.data.materials.append(make_ribbon_material())
 
-    # --- Subtle circular mounting wells under the 3 rotary knobs ---
+    # --- Recessed circular mounting wells under the 3 rotary knobs (on Upper Stepped Deck) ---
     for kname, _, ku, kv, kru in KNOBS:
         kx, ky = uv_to_mm(ku, kv)
         bpy.ops.mesh.primitive_cylinder_add(
             vertices=48,
-            radius=(kru * CHASSIS_W_MM * 0.92) * MM,
-            depth=0.9 * MM,
-            location=(kx * MM, ky * MM, H + 0.15 * MM),
+            radius=(kru * CHASSIS_W_MM * 0.96) * MM,
+            depth=1.0 * MM,
+            location=(kx * MM, ky * MM, H_UP - 0.15 * MM),
         )
         well = bpy.context.active_object
         well.name = f"{kname}_Well"
@@ -391,7 +541,7 @@ def build_chassis():
     # --- Rear-Panel 3D Connectors (visible in 3/4 beauty render!) ---
     rear_y = D * 0.5 + 0.5 * MM
     jack_z = H * 0.50
-    metal_jack = make_silver_trim_material("SU200_ChromeJack", (0.85, 0.87, 0.90, 1.0), rough=0.18, metallic=0.92)
+    metal_jack = make_silver_trim_material("SU200_ChromeJack", (0.85, 0.87, 0.90, 1.0), rough=0.16, metallic=0.94)
     for jname, ju, jr in [
         ("Jack_Phones", 0.095, 3.2 * MM),
         ("Jack_Mic",    0.165, 4.2 * MM),
@@ -426,7 +576,7 @@ def build_chassis():
 
 
 def build_buttons_and_pads():
-    """Build every 3D button and silicone pad with recessed dark socket bezel."""
+    """Build chunky, sculptural 3D buttons and silicone pads with deep dark recessed socket collars."""
     socket_mat = make_dark_recess_material()
     ctrl_objects = []
 
@@ -438,25 +588,25 @@ def build_buttons_and_pads():
 
         is_pill = ctrl.kind in ("btn_pill", "btn_pill_dk")
         is_pad = ctrl.kind in ("pad", "audio_in")
-        corner_r = (bd * 0.46) if is_pill else (2.4 * MM if is_pad else 1.5 * MM)
-        bevel_t = 0.85 * MM if is_pad else 0.55 * MM
+        corner_r = (bd * 0.46) if is_pill else (2.8 * MM if is_pad else 1.8 * MM)
+        bevel_t = 1.55 * MM if is_pad else 1.05 * MM
 
-        # Dark recessed bezel socket slightly wider than the cap
+        # Deep dark recessed bezel socket collar for bold 3D contact shadow around every button!
         sock = make_rounded_box(
             f"Socket_{ctrl.id}",
-            bw + 1.3 * MM, bd + 1.3 * MM, 0.9 * MM,
-            radius=corner_r + 0.4 * MM, bevel_top=0.2 * MM, segments=4
+            bw + 1.8 * MM, bd + 1.8 * MM, 1.1 * MM,
+            radius=corner_r + 0.5 * MM, bevel_top=0.25 * MM, segments=4
         )
         sock.location = (cx_mm * MM, cy_mm * MM, H - 0.25 * MM)
         sock.data.materials.append(socket_mat)
 
-        # Actual 3D movable cap
+        # Tall chunky 3D movable cap with smooth specular-catching bevel
         cap = make_rounded_box(
             f"Cap_{ctrl.id}",
             bw, bd, bh,
             radius=corner_r, bevel_top=bevel_t, segments=5
         )
-        base_z = H + 0.1 * MM
+        base_z = H + 0.15 * MM
         cap.location = (cx_mm * MM, cy_mm * MM, base_z)
         assign_planar_uv_top(cap.data, 0.0, 0.0, 1.0, 1.0, -bw * 0.5, bw * 0.5, -bd * 0.5, bd * 0.5)
         mat = make_cap_material(ctrl)
@@ -466,10 +616,10 @@ def build_buttons_and_pads():
     return ctrl_objects
 
 
-def build_single_knob_mesh(name, radius_mm=9.6, height_mm=14.5, flutes=20):
-    """Build an authentic 3D Yamaha fluted rotary knob with white pointer notch."""
+def build_single_knob_mesh(name, radius_mm=9.6, height_mm=16.5, flutes=20):
+    """Build a dramatic high-contrast 3D fluted rotary knob with crisp specular ridges & pointer notch."""
     r_bot = radius_mm * MM
-    r_top = radius_mm * 0.80 * MM
+    r_top = radius_mm * 0.78 * MM
     h = height_mm * MM
 
     mesh = bpy.data.meshes.new(name + "_Mesh")
@@ -477,11 +627,11 @@ def build_single_knob_mesh(name, radius_mm=9.6, height_mm=14.5, flutes=20):
 
     n_seg = flutes * 4
     rings = [
-        (0.0,      r_bot,        0.045),
-        (h * 0.12, r_bot * 0.99, 0.055),
-        (h * 0.86, r_top * 1.04, 0.055),
-        (h * 0.94, r_top * 0.96, 0.015),
-        (h,        r_top * 0.86, 0.0),
+        (0.0,      r_bot,        0.065),
+        (h * 0.10, r_bot * 0.99, 0.085),
+        (h * 0.84, r_top * 1.05, 0.085),
+        (h * 0.93, r_top * 0.96, 0.020),
+        (h,        r_top * 0.84, 0.0),
     ]
 
     ring_verts = []
@@ -513,18 +663,19 @@ def build_single_knob_mesh(name, radius_mm=9.6, height_mm=14.5, flutes=20):
     knob_obj = bpy.data.objects.new(name, mesh)
     bpy.context.collection.objects.link(knob_obj)
 
-    # Dark charcoal fluted rubber/metal material (authentic Yamaha black-charcoal rubber!)
+    # Rich satin-gloss dark charcoal fluted rubber/anodized knob catching crisp ridge highlights!
     kmat = bpy.data.materials.new(name + "_Mat")
     kmat.use_nodes = True
     bsdf = kmat.node_tree.nodes.get("Principled BSDF")
-    set_bsdf(bsdf, "Base Color", (0.032, 0.036, 0.044, 1.0))
-    set_bsdf(bsdf, "Metallic", 0.12)
-    set_bsdf(bsdf, "Roughness", 0.44)
-    set_bsdf(bsdf, "Specular IOR Level", 0.35)
-    set_bsdf(bsdf, "Coat Weight", 0.05)
+    set_bsdf(bsdf, "Base Color", (0.024, 0.028, 0.036, 1.0))
+    set_bsdf(bsdf, "Metallic", 0.22)
+    set_bsdf(bsdf, "Roughness", 0.26)
+    set_bsdf(bsdf, "Specular IOR Level", 0.70)
+    set_bsdf(bsdf, "Coat Weight", 0.38)
+    set_bsdf(bsdf, "Coat Roughness", 0.14)
     knob_obj.data.materials.append(kmat)
 
-    # Recessed metallic inner top dish
+    # Recessed satin gunmetal inner top cap
     bpy.ops.mesh.primitive_cylinder_add(
         vertices=36, radius=r_top * 0.72, depth=0.6 * MM,
         location=(0.0, 0.0, h - 0.1 * MM),
@@ -535,23 +686,24 @@ def build_single_knob_mesh(name, radius_mm=9.6, height_mm=14.5, flutes=20):
     cmat = bpy.data.materials.new(name + "_CapMat")
     cmat.use_nodes = True
     cbsdf = cmat.node_tree.nodes.get("Principled BSDF")
-    set_bsdf(cbsdf, "Base Color", (0.065, 0.075, 0.090, 1.0))
-    set_bsdf(cbsdf, "Metallic", 0.35)
-    set_bsdf(cbsdf, "Roughness", 0.36)
+    set_bsdf(cbsdf, "Base Color", (0.065, 0.075, 0.092, 1.0))
+    set_bsdf(cbsdf, "Metallic", 0.48)
+    set_bsdf(cbsdf, "Roughness", 0.24)
+    set_bsdf(cbsdf, "Coat Weight", 0.30)
     cap_disc.data.materials.append(cmat)
 
-    # Bright white pointer indicator notch (pointing +Y at 0 rad = 12 o'clock)
-    ind = make_rounded_box(name + "_Indicator", 1.7 * MM, r_top * 0.82, 1.0 * MM, radius=0.5 * MM, bevel_top=0.25 * MM, segments=2)
+    # Bright crisp white pointer indicator notch (pointing +Y at 0 rad = 12 o'clock)
+    ind = make_rounded_box(name + "_Indicator", 1.8 * MM, r_top * 0.84, 1.1 * MM, radius=0.5 * MM, bevel_top=0.3 * MM, segments=2)
     ind.location = (0.0, r_top * 0.42, h - 0.25 * MM)
     ind.parent = knob_obj
     wmat = bpy.data.materials.new(name + "_WhiteMat")
     wmat.use_nodes = True
     wbsdf = wmat.node_tree.nodes.get("Principled BSDF")
-    set_bsdf(wbsdf, "Base Color", (0.95, 0.96, 0.98, 1.0))
-    set_bsdf(wbsdf, "Roughness", 0.25)
+    set_bsdf(wbsdf, "Base Color", (0.98, 0.99, 1.0, 1.0))
+    set_bsdf(wbsdf, "Roughness", 0.18)
     if "Emission Color" in wbsdf.inputs:
-        wbsdf.inputs["Emission Color"].default_value = (0.95, 0.96, 0.98, 1.0)
-        wbsdf.inputs["Emission Strength"].default_value = 0.20
+        wbsdf.inputs["Emission Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+        wbsdf.inputs["Emission Strength"].default_value = 0.40
     ind.data.materials.append(wmat)
 
     return knob_obj
@@ -559,22 +711,24 @@ def build_single_knob_mesh(name, radius_mm=9.6, height_mm=14.5, flutes=20):
 
 def build_panel_knobs():
     knobs = []
-    default_angles_deg = [135.0, 35.0, -35.0]  # matching photo positions for beauty render
+    default_angles_deg = [135.0, 35.0, -35.0]
+    H_UP = H + UPPER_STEP_MM * MM
     for idx, (kname, _, ku, kv, kru) in enumerate(KNOBS):
         kx, ky = uv_to_mm(ku, kv)
-        kobj = build_single_knob_mesh(kname, radius_mm=kru * CHASSIS_W_MM * 0.96, height_mm=14.0)
-        kobj.location = (kx * MM, ky * MM, H + 0.4 * MM)
+        kobj = build_single_knob_mesh(kname, radius_mm=kru * CHASSIS_W_MM * 0.96, height_mm=16.5)
+        kobj.location = (kx * MM, ky * MM, H_UP + 0.1 * MM)
         kobj.rotation_euler = (0.0, 0.0, math.radians(-default_angles_deg[idx]))
         knobs.append(kobj)
     return knobs
 
 
-def set_knob_hierarchy_visible(knob_obj, visible):
-    knob_obj.hide_render = not visible
-    knob_obj.hide_viewport = not visible
+def set_knob_camera_only_hidden(knob_obj, hide_from_camera):
+    """Hide 3D panel knobs from ortho camera WHILE KEEPING THEIR REAL RAY-TRACED 3D SHADOWS ON THE CHASSIS!"""
+    knob_obj.visible_camera = not hide_from_camera
+    knob_obj.hide_render = False
     for ch in knob_obj.children:
-        ch.hide_render = not visible
-        ch.hide_viewport = not visible
+        ch.visible_camera = not hide_from_camera
+        ch.hide_render = False
 
 
 def setup_studio_lighting():
@@ -584,10 +738,10 @@ def setup_studio_lighting():
     world.use_nodes = True
     bg = world.node_tree.nodes.get("Background")
     if bg:
-        bg.inputs[0].default_value = (0.55, 0.58, 0.62, 1.0)
-        bg.inputs[1].default_value = 0.22
+        # Cool dark studio backdrop -> preserves deep shadows while brushed silver reflects overhead softbox!
+        bg.inputs[0].default_value = (0.06, 0.07, 0.085, 1.0)
+        bg.inputs[1].default_value = 0.20
 
-    # Physically calibrated tabletop studio lighting (zero overexposure, crisp bevel shading!)
     def add_area(name, loc, rot_deg, energy, size_x, size_y, color=(1.0, 1.0, 1.0)):
         ldata = bpy.data.lights.new(name, type='AREA')
         ldata.energy = energy
@@ -601,9 +755,12 @@ def setup_studio_lighting():
         bpy.context.collection.objects.link(lobj)
         return lobj
 
-    add_area("KeyLight",  (-0.46,  0.38, 0.62), (34.0, -38.0, 0.0),  1.85, 0.42, 0.36, (1.0, 0.99, 0.98))
-    add_area("FillLight", ( 0.48, -0.36, 0.58), (-32.0, 40.0, 0.0),  0.95, 0.48, 0.38, (0.94, 0.97, 1.0))
-    add_area("RimLight",  ( 0.00,  0.50, 0.36), (56.0,  0.0,  0.0),  0.80, 0.46, 0.18, (1.0, 1.0, 1.0))
+    # 1. Primary Low-Angle Raking Key Light (Top-Left!) -> crisp diagonal 3D shadows & bright bevel highlights!
+    add_area("KeyLight",    (-0.54,  0.42, 0.36), (46.0, -50.0, 0.0),  7.80, 0.24, 0.22, (1.0, 0.99, 0.97))
+    # 2. Bright Metallic Silver Sheen Strip (Top-Left grazing!) -> gleaming bright aluminum sweep across panel!
+    add_area("SheenStrip",  (-0.22,  0.48, 0.56), (36.0, -22.0, 0.0),  4.20, 0.62, 0.26, (0.96, 0.98, 1.0))
+    # 3. Subtle Cool Bounce Fill (Bottom-Right, ~10% of key) -> deep metallic shadows without crushing text!
+    add_area("FillLight",   ( 0.56, -0.46, 0.48), (-36.0, 42.0, 0.0),  0.85, 0.52, 0.42, (0.80, 0.88, 1.0))
 
 
 def create_ortho_camera():
@@ -639,9 +796,13 @@ def set_all_controls_lit(ctrl_objects, lit_strength):
         if lit_strength > 0.0:
             s = lit_strength
             if ctrl.kind in ("btn_dark", "btn_pill_dk"):
-                s = lit_strength * 0.45
+                s = lit_strength * 0.35
             elif ctrl.kind == "btn_red":
-                s = lit_strength * 1.35
+                s = lit_strength * 1.9
+            elif ctrl.kind in ("pad", "audio_in"):
+                s = lit_strength * 2.1  # Deep glowing tangerine-orange silicone LED (rich saturation, never white!)
+            else:
+                s = lit_strength * 1.7
             set_bsdf(bsdf, "Emission Strength", s)
         else:
             set_bsdf(bsdf, "Emission Strength", 0.0)
@@ -649,11 +810,11 @@ def set_all_controls_lit(ctrl_objects, lit_strength):
 
 def set_all_controls_pressed(ctrl_objects, pressed):
     for ctrl, cap, mat, base_z in ctrl_objects:
-        cap.location.z = base_z - (1.8 * MM if pressed else 0.0)
+        cap.location.z = base_z - (2.4 * MM if pressed else 0.0)
 
 
 def render_knob_sprite_sheet():
-    """Render a 64-frame horizontal sprite sheet of the 3D fluted rotary knob rotating -135..+135 deg."""
+    """Render a 64-frame horizontal sprite sheet of the high-contrast 3D fluted rotary knob rotating -135..+135 deg."""
     from PIL import Image
     tmp_dir = os.path.join(ASSETS_DIR, "_knob_frames")
     os.makedirs(tmp_dir, exist_ok=True)
@@ -665,7 +826,7 @@ def render_knob_sprite_sheet():
             hidden_state[obj.name] = obj.hide_render
             obj.hide_render = True
 
-    solo_knob = build_single_knob_mesh("SoloKnob_Render", radius_mm=9.8, height_mm=14.0)
+    solo_knob = build_single_knob_mesh("SoloKnob_Render", radius_mm=9.8, height_mm=16.5)
     solo_knob.location = (0.0, 0.0, 0.0)
 
     cdata = bpy.data.cameras.new("Knob_Cam")
@@ -677,7 +838,7 @@ def render_knob_sprite_sheet():
     bpy.context.collection.objects.link(cobj)
     scene.camera = cobj
 
-    setup_render(samples=14, res_x=KNOB_FRAME_SIZE, res_y=KNOB_FRAME_SIZE, transparent=True)
+    setup_render(samples=16, res_x=KNOB_FRAME_SIZE, res_y=KNOB_FRAME_SIZE, transparent=True)
 
     strip = Image.new("RGBA", (KNOB_FRAMES * KNOB_FRAME_SIZE, KNOB_FRAME_SIZE), (0, 0, 0, 0))
     for i in range(KNOB_FRAMES):
@@ -722,23 +883,23 @@ def main():
 
     # 1. Save complete .blend file with all knobs visible and beauty camera active
     scene.camera = beauty_cam
-    demo_lit = {"bank_a", "loop_tr_play", "scratch", "pad_1", "pad_2", "pad_3", "pad_4", "pad_6", "pad_8", "fx_filter"}
+    demo_lit = {"bank_a", "fx_loop_remix", "fx_dist_lofi", "rec", "pad_1", "pad_2", "pad_3", "pad_4", "pad_6", "pad_8"}
     for ctrl, cap, mat, base_z in ctrl_objects:
         bsdf = mat.node_tree.nodes.get("Principled BSDF")
         if bsdf:
-            set_bsdf(bsdf, "Emission Strength", 0.85 if ctrl.id in demo_lit else 0.0)
+            set_bsdf(bsdf, "Emission Strength", 2.4 if ctrl.id in demo_lit else 0.0)
 
     bpy.ops.wm.save_as_mainfile(filepath=BLEND_PATH)
     print(f"Saved Blender 4.0 scene: {BLEND_PATH}")
 
-    # 2. Render 3/4 studio beauty shot!
+    # 2. Render dramatic dark-studio 3/4 beauty shot (matching reference hardware photo!)
     bpy.ops.mesh.primitive_plane_add(size=2.0, location=(0.0, 0.0, -5.0 * MM))
     floor = bpy.context.active_object
     floor.name = "StudioFloor"
     fmat = bpy.data.materials.new("StudioFloor_Mat")
     fmat.use_nodes = True
-    set_bsdf(fmat.node_tree.nodes.get("Principled BSDF"), "Base Color", (0.78, 0.80, 0.84, 1.0))
-    set_bsdf(fmat.node_tree.nodes.get("Principled BSDF"), "Roughness", 0.72)
+    set_bsdf(fmat.node_tree.nodes.get("Principled BSDF"), "Base Color", (0.02, 0.024, 0.030, 1.0))
+    set_bsdf(fmat.node_tree.nodes.get("Principled BSDF"), "Roughness", 0.36)
     floor.data.materials.append(fmat)
 
     setup_render(samples=24, res_x=1400, res_y=980, transparent=False)
@@ -748,39 +909,39 @@ def main():
     print("Rendered renders/su200_3d_beauty.png")
     bpy.data.objects.remove(floor, do_unlink=True)
 
-    # 3. Render Orthographic UI layers (hide the 3 panel knobs so 64-frame dynamic knobs composite cleanly!)
+    # 3. Render Orthographic UI layers (knobs hidden from camera ONLY so they still cast real 3D shadows on chassis!)
     for kobj in panel_knobs:
-        set_knob_hierarchy_visible(kobj, False)
+        set_knob_camera_only_hidden(kobj, True)
 
     scene.camera = ortho_cam
-    setup_render(samples=20, res_x=UI_RENDER_W, res_y=UI_RENDER_H, transparent=False)
+    setup_render(samples=24, res_x=UI_RENDER_W, res_y=UI_RENDER_H, transparent=False)
 
-    # 3a. Base unlit panel
+    # 3a. Base unlit 3D panel (with deep raking shadows, bright metallic highlights, and real 3D knob drop shadows!)
     set_all_controls_lit(ctrl_objects, 0.0)
     set_all_controls_pressed(ctrl_objects, False)
     scene.render.filepath = os.path.join(ASSETS_DIR, "ui_base.png")
     bpy.ops.render.render(write_still=True)
     print("Rendered assets/ui_base.png")
 
-    # 3b. Lit LED pass (all backlit pads & buttons illuminated!)
-    set_all_controls_lit(ctrl_objects, 0.95)
+    # 3b. Lit LED pass (glowing translucent tangerine-orange radial LEDs casting real warm bounce light!)
+    set_all_controls_lit(ctrl_objects, 1.0)
     set_all_controls_pressed(ctrl_objects, False)
     scene.render.filepath = os.path.join(ASSETS_DIR, "ui_lit.png")
     bpy.ops.render.render(write_still=True)
     print("Rendered assets/ui_lit.png")
 
     # 3c. Pressed + Lit physical depressed pass
-    set_all_controls_lit(ctrl_objects, 0.72)
+    set_all_controls_lit(ctrl_objects, 0.85)
     set_all_controls_pressed(ctrl_objects, True)
     scene.render.filepath = os.path.join(ASSETS_DIR, "ui_pressed.png")
     bpy.ops.render.render(write_still=True)
     print("Rendered assets/ui_pressed.png")
 
     for kobj in panel_knobs:
-        set_knob_hierarchy_visible(kobj, True)
+        set_knob_camera_only_hidden(kobj, False)
     set_all_controls_pressed(ctrl_objects, False)
 
-    # 4. Render 64-frame 3D rotating knob sprite sheet
+    # 4. Render 64-frame high-contrast 3D rotating knob sprite sheet
     if not os.environ.get("SKIP_KNOBS"):
         render_knob_sprite_sheet()
     print("ALL BLENDER 3D ASSETS COMPLETE!")

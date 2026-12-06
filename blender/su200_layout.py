@@ -41,54 +41,54 @@ class ControlRect:
     z_height_mm: float = 4.2
 
 
-# Exact normalized coordinates derived from the reference Yamaha SU200 panel
+# Exact normalized coordinates derived from the reference hardware panel
 CONTROLS: List[ControlRect] = [
     # --- 6 Effect Buttons (in center recessed bay) ---
-    ControlRect("fx_loop_remix", "BTN_FX_LOOP_REMIX", 0.547, 0.523, 0.059, 0.044, "btn_fx", "LOOP\nREMIX", "", (0.72, 0.95, 1.0), 3.6),
-    ControlRect("fx_slice",      "BTN_FX_SLICE",      0.623, 0.523, 0.059, 0.044, "btn_fx", "SLICE",       "", (0.72, 0.95, 1.0), 3.6),
-    ControlRect("fx_tech_mod",   "BTN_FX_TECH_MOD",   0.698, 0.523, 0.059, 0.044, "btn_fx", "TECH\nMOD",   "", (0.72, 0.95, 1.0), 3.6),
-    ControlRect("fx_dist_lofi",  "BTN_FX_DIST_LOFI",  0.547, 0.586, 0.059, 0.044, "btn_fx", "DIST/\nLO-FI","", (0.72, 0.95, 1.0), 3.6),
-    ControlRect("fx_delay",      "BTN_FX_DELAY",      0.623, 0.586, 0.059, 0.044, "btn_fx", "DELAY",       "", (0.72, 0.95, 1.0), 3.6),
-    ControlRect("fx_filter",     "BTN_FX_FILTER",     0.698, 0.586, 0.059, 0.044, "btn_fx", "FILTER",      "", (0.72, 0.95, 1.0), 3.6),
+    ControlRect("fx_loop_remix", "BTN_FX_LOOP_REMIX", 0.547, 0.523, 0.059, 0.044, "btn_fx", "LOOP\nREMIX", "", (1.0, 0.34, 0.08), 5.2),
+    ControlRect("fx_slice",      "BTN_FX_SLICE",      0.623, 0.523, 0.059, 0.044, "btn_fx", "SLICE",       "", (1.0, 0.34, 0.08), 5.2),
+    ControlRect("fx_tech_mod",   "BTN_FX_TECH_MOD",   0.698, 0.523, 0.059, 0.044, "btn_fx", "TECH\nMOD",   "", (1.0, 0.34, 0.08), 5.2),
+    ControlRect("fx_dist_lofi",  "BTN_FX_DIST_LOFI",  0.547, 0.586, 0.059, 0.044, "btn_fx", "DIST/\nLO-FI","", (1.0, 0.34, 0.08), 5.2),
+    ControlRect("fx_delay",      "BTN_FX_DELAY",      0.623, 0.586, 0.059, 0.044, "btn_fx", "DELAY",       "", (1.0, 0.34, 0.08), 5.2),
+    ControlRect("fx_filter",     "BTN_FX_FILTER",     0.698, 0.586, 0.059, 0.044, "btn_fx", "FILTER",      "", (1.0, 0.34, 0.08), 5.2),
 
     # --- Row 1 (Left + Scratch) ---
-    ControlRect("job",       "BTN_JOB",       0.095, 0.586, 0.060, 0.045, "btn_rect",    "JOB",     "", (0.78, 0.96, 1.0), 3.8),
-    ControlRect("exit",      "BTN_EXIT",      0.181, 0.586, 0.058, 0.036, "btn_pill_dk", "EXIT",    "", (0.85, 0.90, 0.95), 3.6),
-    ControlRect("dec_no",    "BTN_DEC_NO",    0.256, 0.586, 0.058, 0.036, "btn_pill",    "-1/NO",   "", (0.90, 0.95, 1.0), 3.6),
-    ControlRect("inc_yes",   "BTN_INC_YES",   0.331, 0.586, 0.058, 0.036, "btn_pill",    "+1/YES",  "", (0.90, 0.95, 1.0), 3.6),
-    ControlRect("scratch",   "BTN_SCRATCH",   0.884, 0.586, 0.060, 0.045, "btn_scratch", "SCRATCH", "", (1.0, 0.58, 0.32), 3.8),
+    ControlRect("job",       "BTN_JOB",       0.095, 0.586, 0.060, 0.045, "btn_rect",    "JOB",     "", (1.0, 0.36, 0.08), 5.4),
+    ControlRect("exit",      "BTN_EXIT",      0.181, 0.586, 0.058, 0.036, "btn_pill_dk", "EXIT",    "", (0.95, 0.96, 1.0), 5.2),
+    ControlRect("dec_no",    "BTN_DEC_NO",    0.256, 0.586, 0.058, 0.036, "btn_pill",    "-1/NO",   "", (1.0, 0.42, 0.12), 5.2),
+    ControlRect("inc_yes",   "BTN_INC_YES",   0.331, 0.586, 0.058, 0.036, "btn_pill",    "+1/YES",  "", (1.0, 0.42, 0.12), 5.2),
+    ControlRect("scratch",   "BTN_SCRATCH",   0.884, 0.586, 0.060, 0.045, "btn_scratch", "SCRATCH", "", (1.0, 0.34, 0.08), 5.4),
 
     # --- Row 2 (Banks & Transport) ---
-    ControlRect("bank_a",      "BTN_BANK_A",      0.095, 0.658, 0.060, 0.045, "btn_bank", "BANK\nA",       "", (1.0, 0.55, 0.35), 3.8),
-    ControlRect("bank_b",      "BTN_BANK_B",      0.170, 0.658, 0.060, 0.045, "btn_bank", "BANK\nB",       "", (1.0, 0.55, 0.35), 3.8),
-    ControlRect("bank_c",      "BTN_BANK_C",      0.245, 0.658, 0.060, 0.045, "btn_bank", "BANK\nC",       "", (1.0, 0.55, 0.35), 3.8),
-    ControlRect("loop_tr_play","BTN_LOOP_TR_PLAY",0.342, 0.658, 0.060, 0.045, "btn_loop", "LOOP TR\nPLAY", "", (1.0, 0.65, 0.35), 3.8),
-    ControlRect("resmpl",      "BTN_RESMPL",      0.439, 0.658, 0.060, 0.045, "btn_resmpl","RESMPL",       "", (1.0, 0.32, 0.25), 3.8),
-    ControlRect("rec",         "BTN_REC",         0.514, 0.658, 0.060, 0.045, "btn_red",  "REC",           "", (1.0, 0.14, 0.12), 3.8),
-    ControlRect("start_stop",  "BTN_START_STOP",  0.589, 0.658, 0.060, 0.045, "btn_rect", "START\nSTOP",   "", (0.78, 0.96, 1.0), 3.8),
+    ControlRect("bank_a",      "BTN_BANK_A",      0.095, 0.658, 0.060, 0.045, "btn_bank", "BANK\nA",       "", (1.0, 0.34, 0.08), 5.4),
+    ControlRect("bank_b",      "BTN_BANK_B",      0.170, 0.658, 0.060, 0.045, "btn_bank", "BANK\nB",       "", (1.0, 0.34, 0.08), 5.4),
+    ControlRect("bank_c",      "BTN_BANK_C",      0.245, 0.658, 0.060, 0.045, "btn_bank", "BANK\nC",       "", (1.0, 0.34, 0.08), 5.4),
+    ControlRect("loop_tr_play","BTN_LOOP_TR_PLAY",0.342, 0.658, 0.060, 0.045, "btn_loop", "LOOP TR\nPLAY", "", (1.0, 0.38, 0.10), 5.4),
+    ControlRect("resmpl",      "BTN_RESMPL",      0.439, 0.658, 0.060, 0.045, "btn_resmpl","RESMPL",       "", (1.0, 0.18, 0.06), 5.4),
+    ControlRect("rec",         "BTN_REC",         0.514, 0.658, 0.060, 0.045, "btn_red",  "REC",           "", (1.0, 0.08, 0.05), 5.4),
+    ControlRect("start_stop",  "BTN_START_STOP",  0.589, 0.658, 0.060, 0.045, "btn_rect", "START\nSTOP",   "", (1.0, 0.36, 0.08), 5.4),
 
     # --- Row 3 (Edit & Mode) ---
-    ControlRect("hold",        "BTN_HOLD",        0.106, 0.741, 0.078, 0.064, "btn_dark", "HOLD",           "", (0.95, 0.95, 1.0), 4.0),
-    ControlRect("gate_trig",   "BTN_GATE_TRIG",   0.214, 0.731, 0.060, 0.045, "btn_rect", "GATE\nTRIGGER",  "", (0.78, 0.96, 1.0), 3.8),
-    ControlRect("oneshot_loop","BTN_ONESHOT_LOOP",0.289, 0.731, 0.060, 0.045, "btn_rect", "ONE SHOT\nLOOP", "", (0.78, 0.96, 1.0), 3.8),
-    ControlRect("norm_rev",    "BTN_NORM_REV",    0.364, 0.731, 0.060, 0.045, "btn_rect", "NORMAL\nREVERSE","", (0.78, 0.96, 1.0), 3.8),
-    ControlRect("start_pt",    "BTN_START_PT",    0.439, 0.731, 0.060, 0.045, "btn_rect", "START\nPOINT",   "", (0.78, 0.96, 1.0), 3.8),
-    ControlRect("end_pt",      "BTN_END_PT",      0.514, 0.731, 0.060, 0.045, "btn_rect", "END\nPOINT",     "", (0.78, 0.96, 1.0), 3.8),
-    ControlRect("pt_clear",    "BTN_PT_CLEAR",    0.589, 0.731, 0.060, 0.045, "btn_rect", "POINT\nCLEAR",   "", (0.78, 0.96, 1.0), 3.8),
-    ControlRect("del_extract", "BTN_DEL_EXTRACT", 0.698, 0.731, 0.060, 0.045, "btn_rect", "DELETE\nEXTRACT","", (0.85, 0.95, 1.0), 3.8),
-    ControlRect("time",        "BTN_TIME",        0.797, 0.731, 0.060, 0.045, "btn_rect", "TIME",           "", (0.75, 0.96, 1.0), 3.8),
-    ControlRect("tap",         "BTN_TAP",         0.896, 0.741, 0.078, 0.064, "btn_dark", "TAP",            "", (1.0, 0.85, 0.50), 4.0),
+    ControlRect("hold",        "BTN_HOLD",        0.106, 0.741, 0.078, 0.064, "btn_dark", "HOLD",           "", (1.0, 0.85, 0.65), 6.0),
+    ControlRect("gate_trig",   "BTN_GATE_TRIG",   0.214, 0.731, 0.060, 0.045, "btn_rect", "GATE\nTRIGGER",  "", (1.0, 0.36, 0.08), 5.4),
+    ControlRect("oneshot_loop","BTN_ONESHOT_LOOP",0.289, 0.731, 0.060, 0.045, "btn_rect", "ONE SHOT\nLOOP", "", (1.0, 0.36, 0.08), 5.4),
+    ControlRect("norm_rev",    "BTN_NORM_REV",    0.364, 0.731, 0.060, 0.045, "btn_rect", "NORMAL\nREVERSE","", (1.0, 0.36, 0.08), 5.4),
+    ControlRect("start_pt",    "BTN_START_PT",    0.439, 0.731, 0.060, 0.045, "btn_rect", "START\nPOINT",   "", (1.0, 0.36, 0.08), 5.4),
+    ControlRect("end_pt",      "BTN_END_PT",      0.514, 0.731, 0.060, 0.045, "btn_rect", "END\nPOINT",     "", (1.0, 0.36, 0.08), 5.4),
+    ControlRect("pt_clear",    "BTN_PT_CLEAR",    0.589, 0.731, 0.060, 0.045, "btn_rect", "POINT\nCLEAR",   "", (1.0, 0.36, 0.08), 5.4),
+    ControlRect("del_extract", "BTN_DEL_EXTRACT", 0.698, 0.731, 0.060, 0.045, "btn_rect", "DELETE\nEXTRACT","", (1.0, 0.36, 0.08), 5.4),
+    ControlRect("time",        "BTN_TIME",        0.797, 0.731, 0.060, 0.045, "btn_rect", "TIME",           "", (1.0, 0.36, 0.08), 5.4),
+    ControlRect("tap",         "BTN_TAP",         0.896, 0.741, 0.078, 0.064, "btn_dark", "TAP",            "", (1.0, 0.45, 0.12), 6.0),
 
-    # --- Row 4 (Main Performance Pads 1-8 + AUDIO IN) ---
-    ControlRect("pad_1",    "BTN_PAD_1",    0.106, 0.845, 0.080, 0.094, "pad",      "1", "", (1.0, 0.82, 0.52), 5.0),
-    ControlRect("pad_2",    "BTN_PAD_2",    0.205, 0.845, 0.080, 0.094, "pad",      "2", "", (1.0, 0.82, 0.52), 5.0),
-    ControlRect("pad_3",    "BTN_PAD_3",    0.304, 0.845, 0.080, 0.094, "pad",      "3", "", (1.0, 0.82, 0.52), 5.0),
-    ControlRect("pad_4",    "BTN_PAD_4",    0.403, 0.845, 0.080, 0.094, "pad",      "4", "", (1.0, 0.82, 0.52), 5.0),
-    ControlRect("pad_5",    "BTN_PAD_5",    0.501, 0.845, 0.080, 0.094, "pad",      "5", "", (0.68, 0.96, 1.0), 5.0),
-    ControlRect("pad_6",    "BTN_PAD_6",    0.600, 0.845, 0.080, 0.094, "pad",      "6", "", (1.0, 0.82, 0.52), 5.0),
-    ControlRect("pad_7",    "BTN_PAD_7",    0.698, 0.845, 0.080, 0.094, "pad",      "7", "", (0.68, 0.96, 1.0), 5.0),
-    ControlRect("pad_8",    "BTN_PAD_8",    0.797, 0.845, 0.080, 0.094, "pad",      "8", "", (1.0, 0.82, 0.52), 5.0),
-    ControlRect("audio_in", "BTN_AUDIO_IN", 0.896, 0.845, 0.079, 0.094, "audio_in", "AUDIO\nIN", "", (0.68, 0.96, 1.0), 5.0),
+    # --- Row 4 (Main Performance Pads 1-8 + AUDIO IN — warm tangerine-orange silicone LED glow!) ---
+    ControlRect("pad_1",    "BTN_PAD_1",    0.106, 0.845, 0.080, 0.094, "pad",      "1", "", (1.0, 0.32, 0.07), 7.4),
+    ControlRect("pad_2",    "BTN_PAD_2",    0.205, 0.845, 0.080, 0.094, "pad",      "2", "", (1.0, 0.32, 0.07), 7.4),
+    ControlRect("pad_3",    "BTN_PAD_3",    0.304, 0.845, 0.080, 0.094, "pad",      "3", "", (1.0, 0.32, 0.07), 7.4),
+    ControlRect("pad_4",    "BTN_PAD_4",    0.403, 0.845, 0.080, 0.094, "pad",      "4", "", (1.0, 0.32, 0.07), 7.4),
+    ControlRect("pad_5",    "BTN_PAD_5",    0.501, 0.845, 0.080, 0.094, "pad",      "5", "", (1.0, 0.32, 0.07), 7.4),
+    ControlRect("pad_6",    "BTN_PAD_6",    0.600, 0.845, 0.080, 0.094, "pad",      "6", "", (1.0, 0.32, 0.07), 7.4),
+    ControlRect("pad_7",    "BTN_PAD_7",    0.698, 0.845, 0.080, 0.094, "pad",      "7", "", (1.0, 0.32, 0.07), 7.4),
+    ControlRect("pad_8",    "BTN_PAD_8",    0.797, 0.845, 0.080, 0.094, "pad",      "8", "", (1.0, 0.32, 0.07), 7.4),
+    ControlRect("audio_in", "BTN_AUDIO_IN", 0.896, 0.845, 0.079, 0.094, "audio_in", "AUDIO\nIN", "", (1.0, 0.32, 0.07), 7.4),
 ]
 
 # Knobs (normalized center u, v, and radius in normalized U)

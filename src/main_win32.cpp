@@ -898,8 +898,8 @@ void renderFrame(HWND hwnd, HDC hdc) {
 
     // 2. Illuminated LED & Physically Pressed Button/Pad Overlays (~0.01 ms per lit pad!)
     if (gApp->surfLit.dc && gApp->surfPressed.dc) {
-        const float padU = 0.0045f;
-        const float padV = 0.0045f * ASPECT_RATIO;
+        const float padU = 0.0072f;
+        const float padV = 0.0072f * ASPECT_RATIO;
         for (int i = 0; i < BTN_COUNT; ++i) {
             bool pressed = (gApp->pressedCtrl == i) || gApp->keyPressed[i];
             if (!pressed && !snap.lit[i]) continue;

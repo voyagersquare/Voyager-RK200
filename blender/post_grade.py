@@ -1,54 +1,60 @@
 """
-Applies a clean photographic studio exposure/tone curve to the Blender Cycles renders
-so the brushed silver Yamaha SU200 chassis matches the bright studio silver of the
-reference hardware photo while keeping deep blacks (LCD bezel, knobs, text) crisp.
+Applies a subtle commercial studio S-curve and crispness pass to the Blender Cycles renders,
+preserving DEEP 3D shadows while enhancing bright metallic highlights and glowing orange LEDs.
 """
 
+import math
 import os
-from PIL import Image
+from PIL import Image, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def build_lut(gamma=0.66, black_clip=6, white_clip=220):
+def build_scurve_lut(contrast=0.14, lift=0.0, gain=1.06):
+    """Smooth S-curve that deepens shadows slightly and boosts specular metallic highlights."""
     lut = []
-    span = max(1, white_clip - black_clip)
     for i in range(256):
-        t = (i - black_clip) / float(span)
-        t = max(0.0, min(1.0, t))
-        # Smooth studio highlight lift preserving deep blacks
-        v = pow(t, gamma)
+        x = i / 255.0
+        # Gentle S-curve around 0.45 pivot: deep shadows stay deep, highlights pop!
+        s = x + contrast * math.sin(2.0 * math.pi * x) * (-0.5)
+        v = (s * gain) + lift
         lut.append(int(round(max(0.0, min(255.0, v * 255.0)))))
     return lut
 
 
-def grade_image(path, gamma=0.66, black_clip=6, white_clip=218):
+def grade_image(path, contrast=0.14, gain=1.06, sharpen=True):
     if not os.path.exists(path):
         return
     im = Image.open(path)
-    lut = build_lut(gamma=gamma, black_clip=black_clip, white_clip=white_clip)
+    lut = build_scurve_lut(contrast=contrast, gain=gain)
     if im.mode == "RGBA":
         r, g, b, a = im.split()
         r = r.point(lut)
         g = g.point(lut)
         b = b.point(lut)
-        out = Image.merge("RGBA", (r, g, b, a))
+        rgb = Image.merge("RGB", (r, g, b))
+        if sharpen:
+            rgb = rgb.filter(ImageFilter.UnsharpMask(radius=1.2, percent=55, threshold=2))
+        r2, g2, b2 = rgb.split()
+        out = Image.merge("RGBA", (r2, g2, b2, a))
     else:
         im = im.convert("RGB")
         out = im.point(lut * 3)
+        if sharpen:
+            out = out.filter(ImageFilter.UnsharpMask(radius=1.2, percent=55, threshold=2))
     out.save(path)
-    print(f"Studio-graded {path}")
+    print(f"Studio-graded (3D high-contrast) {path}")
 
 
 def main():
     assets = os.path.join(ROOT, "assets")
     renders = os.path.join(ROOT, "renders")
-    grade_image(os.path.join(assets, "ui_base.png"),    gamma=0.68, black_clip=5, white_clip=214)
-    grade_image(os.path.join(assets, "ui_lit.png"),     gamma=0.68, black_clip=5, white_clip=214)
-    grade_image(os.path.join(assets, "ui_pressed.png"), gamma=0.68, black_clip=5, white_clip=214)
+    grade_image(os.path.join(assets, "ui_base.png"),    contrast=0.14, gain=1.08, sharpen=True)
+    grade_image(os.path.join(assets, "ui_lit.png"),     contrast=0.14, gain=1.08, sharpen=True)
+    grade_image(os.path.join(assets, "ui_pressed.png"), contrast=0.14, gain=1.08, sharpen=True)
     if not os.environ.get("SKIP_KNOBS"):
-        grade_image(os.path.join(assets, "knob_strip.png"), gamma=0.76, black_clip=4, white_clip=230)
-    grade_image(os.path.join(renders, "su200_3d_beauty.png"), gamma=0.72, black_clip=6, white_clip=224)
+        grade_image(os.path.join(assets, "knob_strip.png"), contrast=0.16, gain=1.12, sharpen=True)
+    grade_image(os.path.join(renders, "su200_3d_beauty.png"), contrast=0.12, gain=1.05, sharpen=True)
 
     # Refresh Windows 11 .ico from graded beauty shot
     beauty = os.path.join(renders, "su200_3d_beauty.png")
