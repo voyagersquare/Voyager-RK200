@@ -172,12 +172,14 @@ struct AppState {
     std::unique_ptr<Gdiplus::Bitmap> imgKnobStrip;
 
     // Pre-scaled Win32 DIB surfaces (rebuilt ONLY on window resize!)
+    PreScaledSurface surfBackdrop;
     PreScaledSurface surfBase;
     PreScaledSurface surfLit;
     PreScaledSurface surfPressed;
     PreScaledSurface surfKnobs;
     PreScaledSurface surfBack;
     int cacheW = 0, cacheH = 0;
+    int vpX = 0, vpY = 0, vpW = 0, vpH = 0;
     int knobDiamPx = 0;
 
     Su200Engine engine;
@@ -466,6 +468,7 @@ void openExportBankFolderDialog(HWND hwnd) {
 }
 
 void resizeWindowClient(HWND hwnd, float scale) {
+    if (IsZoomed(hwnd)) ShowWindow(hwnd, SW_RESTORE);
     int cw = (int)std::round(1080.0f * scale);
     int ch = (int)std::round(cw / ASPECT_RATIO);
     RECT wr = { 0, 0, cw, ch };
@@ -855,16 +858,74 @@ int mapKeyToControl(WPARAM vk) {
     }
 }
 
+struct ViewportRect {
+    int x = 0, y = 0, w = 1, h = 1;
+};
+
+// Always maintain exact 257:210 hardware aspect ratio centered inside any window/fullscreen size!
+ViewportRect computeViewport(int cw, int ch) {
+    ViewportRect vp;
+    if (cw <= 0 || ch <= 0) return vp;
+    float winAspect = (float)cw / (float)ch;
+    if (winAspect > ASPECT_RATIO + 0.001f) {
+        vp.h = ch;
+        vp.w = std::max(1, (int)std::round((float)ch * ASPECT_RATIO));
+        vp.x = (cw - vp.w) / 2;
+        vp.y = 0;
+    } else if (winAspect < ASPECT_RATIO - 0.001f) {
+        vp.w = cw;
+        vp.h = std::max(1, (int)std::round((float)cw / ASPECT_RATIO));
+        vp.x = 0;
+        vp.y = (ch - vp.h) / 2;
+    } else {
+        vp.x = 0;
+        vp.y = 0;
+        vp.w = cw;
+        vp.h = ch;
+    }
+    return vp;
+}
+
 // Bake high-quality bicubic scaled Win32 DIB layers ONCE per window size (zero per-frame scaling!)
 void ensureRenderCache(int cw, int ch) {
     if (gApp->cacheW == cw && gApp->cacheH == ch && gApp->surfBack.dc) return;
 
-    gApp->surfBack.create(cw, ch);
-    gApp->surfBase.bakeScaledFrom(gApp->imgBase.get(), cw, ch);
-    gApp->surfLit.bakeScaledFrom(gApp->imgLit.get(), cw, ch);
-    gApp->surfPressed.bakeScaledFrom(gApp->imgPressed.get(), cw, ch);
+    ViewportRect vp = computeViewport(cw, ch);
+    gApp->vpX = vp.x;
+    gApp->vpY = vp.y;
+    gApp->vpW = vp.w;
+    gApp->vpH = vp.h;
 
-    int kd = std::max(8, (int)std::round((23.0f / 257.0f) * (float)cw));
+    gApp->surfBack.create(cw, ch);
+
+    // Bake sleek dark studio tabletop backdrop for fullscreen / maximized letterbox wings
+    if (vp.w < cw || vp.h < ch) {
+        gApp->surfBackdrop.create(cw, ch);
+        Gdiplus::Bitmap bgWrap(cw, ch, cw * 4, PixelFormat32bppPARGB, static_cast<BYTE*>(gApp->surfBackdrop.bits));
+        Gdiplus::Graphics bg(&bgWrap);
+        Gdiplus::LinearGradientBrush grad(
+            Gdiplus::Point(0, 0), Gdiplus::Point(0, ch),
+            Gdiplus::Color(255, 24, 28, 34),
+            Gdiplus::Color(255, 11, 13, 17)
+        );
+        bg.FillRectangle(&grad, 0, 0, cw, ch);
+        // Subtle soft studio drop shadow framing the centered Voyager RK-200 chassis
+        for (int s = 18; s >= 2; s -= 4) {
+            BYTE a = (BYTE)(38 - s);
+            Gdiplus::SolidBrush sh(Gdiplus::Color(a, 0, 0, 0));
+            bg.FillRectangle(&sh, vp.x - s, vp.y - s / 2, vp.w + s * 2, vp.h + s);
+        }
+    } else {
+        gApp->surfBackdrop.release();
+    }
+
+    // Bake the 3D Blender layers at exact aspect-locked (vp.w x vp.h) — NEVER stretched!
+    gApp->surfBase.bakeScaledFrom(gApp->imgBase.get(), vp.w, vp.h);
+    gApp->surfLit.bakeScaledFrom(gApp->imgLit.get(), vp.w, vp.h);
+    gApp->surfPressed.bakeScaledFrom(gApp->imgPressed.get(), vp.w, vp.h);
+
+    // Exact circular 3D knob diameter sitting cleanly inside the black graduation scale rings
+    int kd = std::max(8, (int)std::round((21.6f / 257.0f) * (float)vp.w));
     gApp->knobDiamPx = kd;
     if (gApp->imgKnobStrip) {
         gApp->surfKnobs.bakeScaledFrom(gApp->imgKnobStrip.get(), kd * KNOB_FRAMES, kd);
@@ -888,12 +949,21 @@ void renderFrame(HWND hwnd, HDC hdc) {
     Su200Engine::UiSnapshot snap = gApp->engine.getUiSnapshot();
 
     HDC backDC = gApp->surfBack.dc;
-    const float fw = (float)cw;
-    const float fh = (float)ch;
+    const int vx = gApp->vpX;
+    const int vy = gApp->vpY;
+    const int vw = gApp->vpW;
+    const int vh = gApp->vpH;
+    const float fw = (float)vw;
+    const float fh = (float)vh;
+
+    // 0. Dark studio tabletop backdrop when maximized / fullscreen
+    if (gApp->surfBackdrop.dc) {
+        BitBlt(backDC, 0, 0, cw, ch, gApp->surfBackdrop.dc, 0, 0, SRCCOPY);
+    }
 
     // 1. Instant hardware-accelerated base chassis blit (~0.15 ms)
     if (gApp->surfBase.dc) {
-        BitBlt(backDC, 0, 0, cw, ch, gApp->surfBase.dc, 0, 0, SRCCOPY);
+        BitBlt(backDC, vx, vy, vw, vh, gApp->surfBase.dc, 0, 0, SRCCOPY);
     }
 
     // 2. Illuminated LED & Physically Pressed Button/Pad Overlays (~0.01 ms per lit pad!)
@@ -905,13 +975,13 @@ void renderFrame(HWND hwnd, HDC hdc) {
             if (!pressed && !snap.lit[i]) continue;
 
             const NormRect& nr = CONTROL_RECTS[i];
-            int x0 = std::clamp((int)std::floor((nr.u0 - padU) * fw), 0, cw - 1);
-            int y0 = std::clamp((int)std::floor((nr.v0 - padV) * fh), 0, ch - 1);
-            int x1 = std::clamp((int)std::ceil((nr.u1 + padU) * fw), x0 + 1, cw);
-            int y1 = std::clamp((int)std::ceil((nr.v1 + padV) * fh), y0 + 1, ch);
+            int x0 = std::clamp((int)std::floor((nr.u0 - padU) * fw), 0, vw - 1);
+            int y0 = std::clamp((int)std::floor((nr.v0 - padV) * fh), 0, vh - 1);
+            int x1 = std::clamp((int)std::ceil((nr.u1 + padU) * fw), x0 + 1, vw);
+            int y1 = std::clamp((int)std::ceil((nr.v1 + padV) * fh), y0 + 1, vh);
 
             HDC srcDC = pressed ? gApp->surfPressed.dc : gApp->surfLit.dc;
-            BitBlt(backDC, x0, y0, x1 - x0, y1 - y0, srcDC, x0, y0, SRCCOPY);
+            BitBlt(backDC, vx + x0, vy + y0, x1 - x0, y1 - y0, srcDC, x0, y0, SRCCOPY);
         }
     }
 
@@ -926,13 +996,13 @@ void renderFrame(HWND hwnd, HDC hdc) {
 
         for (int k = 0; k < KNOB_COUNT; ++k) {
             int frame = std::clamp((int)std::round(snap.knobs[k] * (KNOB_FRAMES - 1)), 0, KNOB_FRAMES - 1);
-            int kx = (int)std::round(KNOB_SPECS[k].cu * fw - kd * 0.5f);
-            int ky = (int)std::round(KNOB_SPECS[k].cv * fh - kd * 0.5f);
+            int kx = vx + (int)std::round(KNOB_SPECS[k].cu * fw - kd * 0.5f);
+            int ky = vy + (int)std::round(KNOB_SPECS[k].cv * fh - kd * 0.5f);
             AlphaBlend(backDC, kx, ky, kd, kd, gApp->surfKnobs.dc, frame * kd, 0, kd, kd, bf);
         }
     }
 
-    // 4. Live Backlit Green Yamaha SU200 LCD Display + Ribbon touch glow (tiny region, <0.2 ms!)
+    // 4. Live Backlit Green RK-200 LCD Display + Ribbon touch glow (tiny region, <0.2 ms!)
     {
         GdiFlush(); // Ensure BitBlt/AlphaBlend batch completes before GDI+ writes to surfBack.bits
         Gdiplus::Bitmap wrap(cw, ch, cw * 4, PixelFormat32bppPARGB, static_cast<BYTE*>(gApp->surfBack.bits));
@@ -941,16 +1011,16 @@ void renderFrame(HWND hwnd, HDC hdc) {
         g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
 
         Gdiplus::RectF lcdR(
-            LCD_SCREEN_RECT.u0 * fw,
-            LCD_SCREEN_RECT.v0 * fh,
+            (float)vx + LCD_SCREEN_RECT.u0 * fw,
+            (float)vy + LCD_SCREEN_RECT.v0 * fh,
             (LCD_SCREEN_RECT.u1 - LCD_SCREEN_RECT.u0) * fw,
             (LCD_SCREEN_RECT.v1 - LCD_SCREEN_RECT.v0) * fh
         );
         drawSu200Lcd(g, lcdR, snap.lcd);
 
         if (snap.ribbonTouching) {
-            float ry = (RIBBON_RECT.v1 - snap.ribbonPos * (RIBBON_RECT.v1 - RIBBON_RECT.v0)) * fh;
-            float rx0 = (RIBBON_RECT.u0 + 0.008f) * fw;
+            float ry = (float)vy + (RIBBON_RECT.v1 - snap.ribbonPos * (RIBBON_RECT.v1 - RIBBON_RECT.v0)) * fh;
+            float rx0 = (float)vx + (RIBBON_RECT.u0 + 0.008f) * fw;
             float rw  = (RIBBON_RECT.u1 - RIBBON_RECT.u0 - 0.016f) * fw;
             Gdiplus::SolidBrush glow(Gdiplus::Color(150, 255, 160, 75));
             g.FillRectangle(&glow, rx0, ry - 4.0f, rw, 8.0f);
@@ -989,7 +1059,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         }
 
-        // Lock window resizing to exact 257:210 Yamaha SU200 hardware aspect ratio (accounting for Menu Bar!)
+        // Lock window resizing to exact 257:210 hardware aspect ratio (accounting for Menu Bar!)
         case WM_SIZING: {
             RECT* r = reinterpret_cast<RECT*>(lParam);
             RECT adj = { 0, 0, 0, 0 };
@@ -1015,8 +1085,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_LBUTTONDOWN: {
             SetCapture(hwnd);
             RECT rc; GetClientRect(hwnd, &rc);
-            float u = (float)GET_X_LPARAM(lParam) / std::max(1L, rc.right - rc.left);
-            float v = (float)GET_Y_LPARAM(lParam) / std::max(1L, rc.bottom - rc.top);
+            ViewportRect vp = computeViewport((int)(rc.right - rc.left), (int)(rc.bottom - rc.top));
+            float u = (float)(GET_X_LPARAM(lParam) - vp.x) / std::max(1, vp.w);
+            float v = (float)(GET_Y_LPARAM(lParam) - vp.y) / std::max(1, vp.h);
 
             int k = hitKnob(u, v);
             if (k >= 0) {
@@ -1043,8 +1114,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
         case WM_LBUTTONDBLCLK: {
             RECT rc; GetClientRect(hwnd, &rc);
-            float u = (float)GET_X_LPARAM(lParam) / std::max(1L, rc.right - rc.left);
-            float v = (float)GET_Y_LPARAM(lParam) / std::max(1L, rc.bottom - rc.top);
+            ViewportRect vp = computeViewport((int)(rc.right - rc.left), (int)(rc.bottom - rc.top));
+            float u = (float)(GET_X_LPARAM(lParam) - vp.x) / std::max(1, vp.w);
+            float v = (float)(GET_Y_LPARAM(lParam) - vp.y) / std::max(1, vp.h);
             int k = hitKnob(u, v);
             if (k >= 0) {
                 gApp->engine.setKnob(k, (k == KNOB_VOLUME) ? 0.80f : 0.50f);
@@ -1061,7 +1133,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 gApp->engine.setKnob(gApp->draggingKnob, gApp->dragStartVal + delta);
                 InvalidateRect(hwnd, nullptr, FALSE);
             } else if (gApp->draggingRib) {
-                float v = (float)y / std::max(1L, rc.bottom - rc.top);
+                ViewportRect vp = computeViewport((int)(rc.right - rc.left), (int)(rc.bottom - rc.top));
+                float v = (float)(y - vp.y) / std::max(1, vp.h);
                 float pos01 = 1.0f - (v - RIBBON_RECT.v0) / (RIBBON_RECT.v1 - RIBBON_RECT.v0);
                 gApp->engine.onRibbonMove(pos01);
                 InvalidateRect(hwnd, nullptr, FALSE);
@@ -1088,8 +1161,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ScreenToClient(hwnd, &pt);
             RECT rc; GetClientRect(hwnd, &rc);
-            float u = (float)pt.x / std::max(1L, rc.right - rc.left);
-            float v = (float)pt.y / std::max(1L, rc.bottom - rc.top);
+            ViewportRect vp = computeViewport((int)(rc.right - rc.left), (int)(rc.bottom - rc.top));
+            float u = (float)(pt.x - vp.x) / std::max(1, vp.w);
+            float v = (float)(pt.y - vp.y) / std::max(1, vp.h);
             int k = hitKnob(u, v);
             if (k >= 0) {
                 int notches = GET_WHEEL_DELTA_WPARAM(wParam) / WHEEL_DELTA;
@@ -1104,8 +1178,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             POINT pt = {};
             DragQueryPoint(hDrop, &pt);
             RECT rc; GetClientRect(hwnd, &rc);
-            float u = (float)pt.x / std::max(1L, rc.right - rc.left);
-            float v = (float)pt.y / std::max(1L, rc.bottom - rc.top);
+            ViewportRect vp = computeViewport((int)(rc.right - rc.left), (int)(rc.bottom - rc.top));
+            float u = (float)(pt.x - vp.x) / std::max(1, vp.w);
+            float v = (float)(pt.y - vp.y) / std::max(1, vp.h);
 
             int targetPad = gApp->engine.getSelectedPad();
             int hit = hitControl(u, v);
@@ -1269,6 +1344,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, LPWSTR, int nCmdShow) {
         DispatchMessageW(&msg);
     }
 
+    app.surfBackdrop.release();
     app.surfBase.release();
     app.surfLit.release();
     app.surfPressed.release();
